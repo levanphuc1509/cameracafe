@@ -35,6 +35,11 @@ ALLOWED_EXTS = detector.IMAGE_EXTS | detector.VIDEO_EXTS
 TABLES_FILE = os.path.join(detector.BASE_DIR, "tables.json")
 DEFAULT_OVERSTAY_MINUTES = 45  # Cảnh báo nếu khách ngồi quá 45 phút
 
+
+class TableConfigurationError(RuntimeError):
+    """Raised when a saved table configuration cannot be read safely."""
+
+
 # Đảm bảo bảng SQLite đã tồn tại
 database.init_db()
 live_camera = camera_monitor.LiveCameraMonitor()
@@ -51,8 +56,20 @@ def _load_saved_tables():
         return []
     try:
         return detector.load_tables(TABLES_FILE)
-    except Exception:
-        return []
+    except (OSError, TypeError, ValueError) as exc:
+        app.logger.exception("Could not load table configuration")
+        raise TableConfigurationError(
+            "Không thể đọc cấu hình vùng bàn; hãy kiểm tra tables.json."
+        ) from exc
+
+
+def _remove_failed_upload(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        return
+    except OSError:
+        app.logger.exception("Could not remove failed upload %s", path)
 
 
 @app.errorhandler(413)
@@ -67,7 +84,10 @@ def index():
 
 @app.get("/api/tables")
 def get_tables():
-    return jsonify({"tables": _load_saved_tables()})
+    try:
+        return jsonify({"tables": _load_saved_tables()})
+    except TableConfigurationError as exc:
+        return error(str(exc), 500)
 
 
 @app.post("/api/tables")
@@ -108,8 +128,11 @@ def start_camera():
     except (TypeError, ValueError):
         return error("Sức chứa phải là số nguyên.")
     try:
-        state = live_camera.start(data.get("url"), max_capacity, _load_saved_tables())
+        tables = _load_saved_tables()
+        state = live_camera.start(data.get("url"), max_capacity, tables)
         return jsonify(state), 202
+    except TableConfigurationError as exc:
+        return error(str(exc), 500)
     except ValueError as exc:
         return error(str(exc), 422)
     except RuntimeError as exc:
@@ -193,7 +216,7 @@ def add_table_order():
 def scan():
     # 1. Kiểm tra file upload
     file = request.files.get("file")
-    if file is None or file.filename == "":
+    if file is None or not file.filename:
         return error("Vui lòng chọn một file ảnh hoặc video.")
 
     original_name = os.path.basename(file.filename)
@@ -220,13 +243,17 @@ def scan():
             return error("exclude_zones không phải JSON hợp lệ.")
 
     # 4. Nạp danh sách bàn (ưu tiên từ form gửi lên, nếu không có thì đọc từ tables.json)
-    tables = _load_saved_tables()
     raw_tables = request.form.get("tables")
     if raw_tables:
         try:
             tables = detector.normalize_tables(json.loads(raw_tables))
         except (json.JSONDecodeError, ValueError) as exc:
             return error(f"Cấu hình bàn không hợp lệ: {exc}")
+    else:
+        try:
+            tables = _load_saved_tables()
+        except TableConfigurationError as exc:
+            return error(str(exc), 500)
 
     # 5. Lưu file upload
     saved_name = f"{uuid.uuid4().hex}{ext}"
@@ -242,10 +269,11 @@ def scan():
             tables=tables if tables else None,
         )
     except ValueError as exc:
-        os.remove(saved_path)
+        _remove_failed_upload(saved_path)
         return error(str(exc), 422)
     except Exception:
         app.logger.exception("Lỗi khi xử lý ảnh/video")
+        _remove_failed_upload(saved_path)
         return error("Có lỗi khi xử lý, vui lòng thử lại.", 500)
 
     # 7. Gắn cờ cảnh báo ngồi quá lâu (Overstay Alert) & tính thời gian ngồi trung bình
@@ -304,4 +332,4 @@ def history():
 
 if __name__ == "__main__":
     detector.get_model()
-    app.run(host="127.0.0.1", port=5000, debug=True, use_reloader=False)
+    app.run(host="127.0.0.1", port=5000, debug=False, use_reloader=False)

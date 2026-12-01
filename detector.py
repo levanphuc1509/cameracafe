@@ -242,15 +242,20 @@ def normalize_tables(tables):
     Toạ độ là chuẩn hoá 0..1 (x theo chiều rộng, y theo chiều cao ảnh).
     Trả về list[dict] đã làm sạch, hoặc ném ValueError nếu dữ liệu sai.
     """
+    if tables is None:
+        return []
+    if not isinstance(tables, list):
+        raise ValueError("Danh sách bàn không hợp lệ.")
+
     cleaned, used_ids = [], set()
-    for index, item in enumerate(tables or [], start=1):
+    for index, item in enumerate(tables, start=1):
         if isinstance(item, dict):
             table_id = str(item.get("id") or f"T{index}")
             polygon = item.get("polygon") or item.get("points")
         else:
             table_id, polygon = f"T{index}", item
 
-        if polygon is None or len(polygon) < 3:
+        if not isinstance(polygon, (list, tuple)) or len(polygon) < 3:
             raise ValueError(f"Bàn {table_id} cần ít nhất 3 điểm.")
         if table_id in used_ids:
             raise ValueError(f"ID bàn bị trùng: {table_id}")

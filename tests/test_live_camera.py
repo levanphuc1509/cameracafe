@@ -1,8 +1,10 @@
+import io
 import os
 import tempfile
 import unittest
 from datetime import datetime, timedelta
 from contextlib import closing
+from unittest.mock import patch
 
 import database
 import detector
@@ -43,6 +45,10 @@ class LiveCameraTests(unittest.TestCase):
         points = [[0, 0], [1, 0], [1, 1]]
         normalized = detector.normalize_tables([{"id": "T1", "points": points}])
         self.assertEqual(normalized[0]["polygon"], points)
+
+    def test_table_normalizer_rejects_non_list_input(self):
+        with self.assertRaises(ValueError):
+            detector.normalize_tables({"tables": []})
 
     def test_latest_order_is_limited_to_the_current_table_session(self):
         previous_db_path = database.DB_PATH
@@ -125,6 +131,43 @@ class ManagementApiTests(unittest.TestCase):
             json={"url": "http://8.8.8.8/video"},
         )
         self.assertEqual(response.status_code, 422)
+
+    def test_invalid_saved_table_configuration_returns_an_error(self):
+        original_tables_file = app_module.TABLES_FILE
+        with tempfile.TemporaryDirectory() as temp_dir:
+            config_path = os.path.join(temp_dir, "tables.json")
+            with open(config_path, "w", encoding="utf-8") as config_file:
+                config_file.write("{")
+            app_module.TABLES_FILE = config_path
+            try:
+                response = self.client.get("/api/tables")
+            finally:
+                app_module.TABLES_FILE = original_tables_file
+
+        self.assertEqual(response.status_code, 500)
+        self.assertIn("error", response.get_json())
+
+    def test_scan_removes_uploaded_file_when_analysis_fails(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            uploads_dir = os.path.join(temp_dir, "uploads")
+            os.mkdir(uploads_dir)
+            original_tables_file = app_module.TABLES_FILE
+            app_module.TABLES_FILE = os.path.join(temp_dir, "missing-tables.json")
+            try:
+                with patch.object(detector, "UPLOADS_DIR", uploads_dir):
+                    with patch.object(
+                        detector, "analyze", side_effect=RuntimeError("test failure")
+                    ):
+                        response = self.client.post(
+                            "/api/scan",
+                            data={"file": (io.BytesIO(b"test"), "sample.png")},
+                            content_type="multipart/form-data",
+                        )
+            finally:
+                app_module.TABLES_FILE = original_tables_file
+
+            self.assertEqual(response.status_code, 500)
+            self.assertEqual(os.listdir(uploads_dir), [])
 
 
 if __name__ == "__main__":
