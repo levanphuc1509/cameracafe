@@ -24,6 +24,7 @@ from collections import deque
 from datetime import datetime
 import ipaddress
 import logging
+import socket
 import threading
 import time
 from urllib.parse import urlsplit
@@ -38,6 +39,8 @@ PRIVATE_NETWORKS = (
     ipaddress.ip_network("10.0.0.0/8"),
     ipaddress.ip_network("172.16.0.0/12"),
     ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("100.64.0.0/10"),   # Tailscale / CGNAT LAN
+    ipaddress.ip_network("169.254.0.0/16"),  # Link-local ad-hoc Wi-Fi
 )
 
 STREAM_MAX_WIDTH = 960          # Chuẩn hoá chiều ngang khung stream để mượt trên Wi-Fi LAN
@@ -45,36 +48,79 @@ JPEG_STREAM_QUALITY = 80        # Cân bằng độ nét và băng thông cho 24
 MAX_EVENT_LOGS = 80             # Số sự kiện thay đổi gần nhất giữ trong bộ nhớ
 
 
+def _is_direct_local_route(ip_str, port=8080):
+    """
+    Kiểm tra xem một địa chỉ IPv4 (ví dụ IP 4G hiển thị trên điện thoại đang phát Hotspot cho PC)
+    có kết nối trực tiếp qua mạng cục bộ / Hotspot của máy hay không.
+    Khi điện thoại phát Hotspot, điện thoại vừa có IP LAN (VD 10.176.228.222) vừa hiển thị IP 4G
+    (VD 135.226.x.x) trên màn hình app IP Webcam và định tuyến trực tiếp trên điện thoại đó.
+    """
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect((ip_str, port or 8080))
+            local_ip = ipaddress.ip_address(s.getsockname()[0])
+            return any(local_ip in net for net in PRIVATE_NETWORKS)
+    except OSError:
+        return False
+
+
 def validate_stream_url(value):
     """
-    Chỉ cho phép URL HTTP/HTTPS/RTSP của camera điện thoại trên mạng IPv4 LAN riêng,
-    hoặc chỉ số webcam cục bộ ('0', '1') khi demo trực tiếp trên laptop.
+    Chuẩn hoá & kiểm tra nguồn camera:
+      - Chỉ số webcam cục bộ ('0', '1', '2') hoặc chuỗi để trống -> mặc định '0'.
+      - URL HTTP/HTTPS/RTSP của camera điện thoại trên Wi-Fi LAN hoặc điện thoại phát Hotspot 4G/5G.
+      - Tự động bổ sung 'http://' và '/video' nếu người dùng chỉ dán địa chỉ gốc IP Webcam.
     """
     if isinstance(value, int) and 0 <= value <= 4:
         return str(value)
-    if not isinstance(value, str) or not value.strip() or len(value) > 512:
-        raise ValueError("Vui lòng nhập URL camera hợp lệ.")
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return "0"
+    if not isinstance(value, str):
+        raise ValueError("Vui lòng nhập địa chỉ camera hợp lệ.")
+    if len(value) > 512:
+        raise ValueError("URL camera quá dài.")
+
     cleaned = value.strip()
     if cleaned in {"0", "1", "2"}:
         return cleaned
 
+    if "://" not in cleaned:
+        cleaned = f"http://{cleaned}"
+
     try:
         parsed = urlsplit(cleaned)
-        address = ipaddress.ip_address(parsed.hostname or "")
+        host = (parsed.hostname or "").strip()
         port = parsed.port
     except ValueError:
-        raise ValueError("URL phải dùng địa chỉ IPv4 riêng trong mạng LAN (hoặc nhập 0 cho webcam máy).")
+        raise ValueError(
+            f"Cú pháp URL '{value}' không hợp lệ. Ví dụ đúng: http://10.176.228.222:8080/video"
+        )
 
-    if (
-        parsed.scheme.lower() not in {"http", "https", "rtsp"}
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.fragment
-        or address.version != 4
-        or not any(address in network for network in PRIVATE_NETWORKS)
-        or (port is not None and not 1 <= port <= 65535)
-    ):
-        raise ValueError("Chỉ hỗ trợ URL HTTP/RTSP của camera trong mạng LAN riêng.")
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https", "rtsp"} or parsed.fragment or (port is not None and not 1 <= port <= 65535):
+        raise ValueError("Chỉ hỗ trợ giao thức HTTP, HTTPS hoặc RTSP hợp lệ.")
+
+    if not host.endswith(".local"):
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            raise ValueError(
+                f"Địa chỉ '{host}' không phải IPv4 hợp lệ."
+            )
+        if address.version != 4 or address.is_loopback or address.is_multicast or address.is_unspecified:
+            raise ValueError("Địa chỉ IPv4 camera không hợp lệ.")
+
+        is_private = any(address in network for network in PRIVATE_NETWORKS)
+        # Cho phép IP 4G của chính chiếc điện thoại đang phát Hotspot nếu cổng được mở trên cổng cụ thể (VD :8080, :4747)
+        is_hotspot_phone_ip = (port is not None and port >= 1024 and _is_direct_local_route(host, port))
+        if not (is_private or is_hotspot_phone_ip):
+            raise ValueError(
+                f"Chỉ hỗ trợ IP camera trong mạng Wi-Fi/Hotspot riêng (IP '{host}' không hợp lệ)."
+            )
+
+    if scheme in {"http", "https"} and parsed.path in {"", "/"} and not parsed.query:
+        cleaned = cleaned.rstrip("/") + "/video"
+
     return cleaned
 
 
@@ -111,6 +157,8 @@ class LiveCameraMonitor:
         self._prev_area_count = None
 
         self._events = deque(maxlen=MAX_EVENT_LOGS)
+        self._rotation = 0              # 0, 90, 180, 270 (độ xoay chiều kim đồng hồ)
+        self._auto_landscape = True     # Tự xoay ngang nếu luồng điện thoại gửi khung dọc (h > w)
         self._stream_fps = 0.0
         self._ai_fps = 0.0
         self._avg_conf = 0.0
@@ -127,6 +175,8 @@ class LiveCameraMonitor:
             "stream_fps": 0.0,
             "ai_fps": 0.0,
             "avg_confidence": 0.0,
+            "rotation": 0,
+            "auto_landscape": True,
             "person_count": 0,
             "max_capacity": detector.DEFAULT_MAX_CAPACITY,
             "occupancy_rate": 0.0,
@@ -252,6 +302,44 @@ class LiveCameraMonitor:
             self._max_capacity = max_capacity
             self._state["max_capacity"] = max_capacity
 
+    def set_orientation(self, rotation=None, auto_landscape=None):
+        """
+        Xoay hướng khung hình camera trực tiếp (0, 90, 180, 270 độ) hoặc bật/tắt tự xoay ngang 16:9.
+        Xoay trước khi chạy AI để mạng YOLOv8n nhận diện người đứng thẳng chính xác nhất.
+        """
+        with self._lock:
+            if rotation is not None:
+                rot = int(rotation) % 360
+                if rot not in {0, 90, 180, 270}:
+                    raise ValueError("Góc xoay chỉ nhận 0, 90, 180 hoặc 270 độ.")
+                self._rotation = rot
+            if auto_landscape is not None:
+                self._auto_landscape = bool(auto_landscape)
+            self._person_tracker.reset()
+            self._state["rotation"] = self._rotation
+            self._state["auto_landscape"] = self._auto_landscape
+            return {
+                "rotation": self._rotation,
+                "auto_landscape": self._auto_landscape,
+            }
+
+    def _orient_frame(self, frame):
+        with self._lock:
+            rot = self._rotation
+            auto_land = self._auto_landscape
+
+        h, w = frame.shape[:2]
+        # Nếu khung từ điện thoại bị dọc (Portrait h > w) và bật auto_landscape -> tự xoay ngang
+        if auto_land and h > w and rot == 0:
+            frame = cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)
+        elif rot == 90:
+            frame = cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)
+        elif rot == 180:
+            frame = cv2.rotate(frame, cv2.ROTATE_180)
+        elif rot == 270:
+            frame = cv2.rotate(frame, cv2.ROTATE_90_COUNTERCLOCKWISE)
+        return frame
+
     def reset_table_timers(self):
         with self._lock:
             if self._tracker is not None:
@@ -313,6 +401,8 @@ class LiveCameraMonitor:
                     "camera_url": url,
                     "connection_status": "Đang kết nối luồng camera...",
                     "max_capacity": max_capacity,
+                    "rotation": self._rotation,
+                    "auto_landscape": self._auto_landscape,
                 }
             )
             self._push_event_locked("camera_connecting", f"Đang kết nối tới camera ({url})...")
@@ -403,6 +493,7 @@ class LiveCameraMonitor:
                             )
                             break
 
+                        frame = self._orient_frame(frame)
                         h, w = frame.shape[:2]
                         if w > STREAM_MAX_WIDTH:
                             scale = STREAM_MAX_WIDTH / float(w)

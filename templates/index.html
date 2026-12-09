@@ -114,8 +114,13 @@
 
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
           <div class="sm:col-span-6">
-            <label for="cameraUrl" class="block text-xs font-medium text-slate-400 mb-1"> Nguồn luồng Camera cố định</label>
-            <input id="cameraUrl" type="text" autocomplete="url" placeholder="http://192.168.1.50:8080/video hoặc 0"
+            <div class="flex items-center justify-between mb-1">
+              <label for="cameraUrl" class="block text-xs font-medium text-slate-400">Nguồn luồng Camera cố định</label>
+              <button id="btnUseLocalWebcam" type="button" class="text-[11px] text-emerald-400 hover:underline">
+                Dùng Webcam máy (0)
+              </button>
+            </div>
+            <input id="cameraUrl" type="text" autocomplete="url" placeholder="VD: 192.168.1.50:8080/video hoặc gõ 0"
               class="w-full px-3 py-2 text-sm bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-emerald-500" />
           </div>
 
@@ -151,7 +156,7 @@
       <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
         <!-- Toolbar -->
         <div class="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-900/70">
-          <div class="flex items-center gap-1.5">
+          <div class="flex flex-wrap items-center gap-1.5">
             <button id="tabView" type="button"
               class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950">
               Màn hình Nhận diện
@@ -159,6 +164,18 @@
             <button id="tabDraw" type="button"
               class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">
               Set Vùng Bàn trực tiếp (ROI)
+            </button>
+          </div>
+
+          <!-- Điều khiển khung hình ngang kiểu YouTube (Xoay chiều & Toàn màn hình) -->
+          <div id="playerControls" class="flex items-center gap-1.5">
+            <button id="btnRotateCamera" type="button" title="Xoay khung hình camera 90° cho đúng chiều ngang"
+              class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition">
+              ↻ Xoay chiều (<span id="rotLabel">Ngang</span>)
+            </button>
+            <button id="btnFullscreen" type="button" title="Phóng to toàn màn hình như YouTube"
+              class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition">
+              ⛶ Toàn màn hình
             </button>
           </div>
 
@@ -187,20 +204,20 @@
           </div>
         </div>
 
-        <!-- Khung hình Video / Ảnh / Canvas Vẽ Bàn -->
-        <div class="relative bg-slate-950 min-h-[380px] flex items-center justify-center p-2">
-          <div id="emptyPlaceholder" class="text-center py-16 px-4">
-            <p class="text-sm text-slate-400">Chưa có tín hiệu hình ảnh</p>
+        <!-- Khung hình Widescreen 16:9 chuẩn YouTube -->
+        <div id="videoStage" class="relative bg-black w-full aspect-video flex items-center justify-center overflow-hidden">
+          <div id="emptyPlaceholder" class="text-center py-12 px-4">
+            <p class="text-sm text-slate-400">Chưa có tín hiệu hình ảnh (Khung ngang 16:9)</p>
             <p class="text-xs text-slate-500 mt-1">Chọn ảnh để nhận diện (Chế độ 1) hoặc Bật Camera trực tiếp (Chế độ 2)</p>
           </div>
 
-          <!-- Khung hiển thị kết quả Ảnh tĩnh HOẶC Luồng MJPEG 24+ FPS -->
+          <!-- Khung hiển thị kết quả Ảnh tĩnh HOẶC Luồng MJPEG 24+ FPS lấp đầy khung ngang 16:9 -->
           <img id="viewportImage" alt="Khung hình nhận diện AI"
-            class="hidden max-h-[540px] w-auto rounded-lg object-contain select-none" />
+            class="hidden w-full h-full object-contain select-none" />
 
           <!-- Canvas tương tác để vẽ vùng bàn trực tiếp ngay trên khung Camera / Ảnh -->
-          <div id="canvasWrapper" class="hidden relative inline-block">
-            <canvas id="roiCanvas" class="max-h-[540px] w-auto rounded-lg cursor-crosshair block"></canvas>
+          <div id="canvasWrapper" class="hidden relative flex items-center justify-center w-full h-full">
+            <canvas id="roiCanvas" class="max-w-full max-h-full w-auto h-auto cursor-crosshair block"></canvas>
           </div>
         </div>
 
@@ -357,6 +374,11 @@
 
     cameraUrl.value = localStorage.getItem("cameracafe.cameraUrl") || "";
 
+    document.getElementById("btnUseLocalWebcam").addEventListener("click", () => {
+      cameraUrl.value = "0";
+      btnConnectCamera.click();
+    });
+
     // ================= HELPERS =================
     function escapeHtml(str) {
       if (str === null || str === undefined) return "";
@@ -454,16 +476,19 @@
 
     function switchViewTab(tab) {
       viewTab = tab;
+      const playerControls = document.getElementById("playerControls");
       if (tab === "view") {
         tabView.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950";
         tabDraw.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700";
         drawToolbar.classList.add("hidden");
         drawHint.classList.add("hidden");
+        playerControls.classList.remove("hidden");
         canvasWrapper.classList.add("hidden");
         refreshViewport();
       } else {
         tabDraw.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-slate-950";
         tabView.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700";
+        playerControls.classList.add("hidden");
         drawToolbar.classList.remove("hidden");
         drawHint.classList.remove("hidden");
         btnGrabCameraFrame.classList.toggle("hidden", !cameraRunning && appMode !== "live");
@@ -511,6 +536,38 @@
     tabView.addEventListener("click", () => switchViewTab("view"));
     tabDraw.addEventListener("click", () => switchViewTab("draw"));
     btnGrabCameraFrame.addEventListener("click", grabFrameForDrawing);
+
+    // Xoay khung hình 90° trực tiếp (0° -> 90° -> 180° -> 270°) & Toàn màn hình kiểu YouTube
+    let currentRotation = 0;
+    let isAutoLandscape = true;
+    const rotLabel = document.getElementById("rotLabel");
+    document.getElementById("btnRotateCamera").addEventListener("click", async () => {
+      // Nếu đang ở chế độ tự xoay ngang, bấm lần đầu sẽ xoay tiếp 90° theo ý người dùng
+      currentRotation = (currentRotation + 90) % 360;
+      isAutoLandscape = false;
+      rotLabel.textContent = `${currentRotation}°`;
+      try {
+        await fetch("/api/camera/orientation", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rotation: currentRotation, auto_landscape: false })
+        });
+        if (viewTab === "draw" && cameraRunning) {
+          setTimeout(grabFrameForDrawing, 250);
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    });
+
+    document.getElementById("btnFullscreen").addEventListener("click", () => {
+      const stage = document.getElementById("videoStage");
+      if (!document.fullscreenElement) {
+        if (stage.requestFullscreen) stage.requestFullscreen();
+      } else if (document.exitFullscreen) {
+        document.exitFullscreen();
+      }
+    });
 
     // Xem trước ảnh ngay khi chọn file ở Chế độ 1
     fileInput.addEventListener("change", () => {

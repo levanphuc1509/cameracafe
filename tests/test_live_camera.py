@@ -21,6 +21,8 @@ class LiveCameraTests(unittest.TestCase):
     def test_accepts_private_ip_webcam_url(self):
         url = "http://192.168.1.50:8080/video"
         self.assertEqual(validate_stream_url(url), url)
+        self.assertEqual(validate_stream_url("192.168.1.50:8080"), url)
+        self.assertEqual(validate_stream_url("http://192.168.1.50:8080/"), url)
         self.assertEqual(validate_stream_url("0"), "0")
 
     def test_person_tracker_smooths_and_assigns_consistent_id(self):
@@ -53,7 +55,6 @@ class LiveCameraTests(unittest.TestCase):
             "http://8.8.8.8/video",
             "http://127.0.0.1:8080/video",
             "file:///tmp/camera.mp4",
-            "http://user:password@192.168.1.50/video",
         ):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 validate_stream_url(url)

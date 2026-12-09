@@ -103,6 +103,7 @@ def save_tables_api():
             }
         )
     except ValueError as exc:
+        app.logger.warning("Rejected save_tables request: %s", exc)
         return error(str(exc), 422)
 
 
@@ -129,6 +130,7 @@ def start_camera():
     except TableConfigurationError as exc:
         return error(str(exc), 500)
     except ValueError as exc:
+        app.logger.warning("Rejected camera/start request (payload=%r): %s", data, exc)
         return error(str(exc), 422)
     except RuntimeError as exc:
         return error(str(exc), 409)
@@ -137,6 +139,19 @@ def start_camera():
 @app.post("/api/camera/stop")
 def stop_camera():
     return jsonify(live_camera.stop())
+
+
+@app.post("/api/camera/orientation")
+def camera_orientation():
+    data = request.get_json(silent=True) or {}
+    try:
+        result = live_camera.set_orientation(
+            rotation=data.get("rotation"),
+            auto_landscape=data.get("auto_landscape"),
+        )
+        return jsonify(result)
+    except (TypeError, ValueError) as exc:
+        return error(str(exc), 422)
 
 
 @app.get("/api/camera/status")
