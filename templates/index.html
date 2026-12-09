@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cafe Crowd Detector — Smart Table Analytics</title>
+  <title>CameraCafe AI — Hệ Thống Nhận Diện & Theo Dõi Khu Vực</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
-    @keyframes pulse-border {
-      0%, 100% { border-color: rgba(239, 68, 68, 1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4); }
-      50% { border-color: rgba(252, 165, 165, 1); box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+    @keyframes pulse-live {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.18); }
     }
-    .overstay-card {
-      animation: pulse-border 1.8s infinite;
+    .live-dot {
+      animation: pulse-live 1.5s infinite;
     }
     canvas {
       touch-action: none;
@@ -20,105 +20,154 @@
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
 
-  <!-- Top Navbar -->
-  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-30">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+  <!-- Top Header -->
+  <header class="border-b border-slate-800 bg-slate-900/85 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 font-bold">
-          AI
+        <div class="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold text-sm">
+          CV
         </div>
         <div>
-          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">Cafe Crowd & Table Monitor</h1>
-          <p class="text-xs text-slate-400 hidden sm:block">YOLOv8n Zone Occupancy & Dwell Time Analytics</p>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">Báo Cáo Nhận Diện & Theo Dõi Khu Vực (YOLOv8n)</h1>
+          <p class="text-xs text-slate-400 hidden sm:block">Real-time Person Detection · Polygon ROI Occupancy · Dwell-Time Tracking</p>
         </div>
       </div>
 
+      <!-- Mode Switcher (2 Chế độ chính) -->
       <div class="flex items-center gap-2">
-        <span id="tableCountBadge" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
-          Đã cấu hình: 0 bàn
+        <div class="inline-flex rounded-xl bg-slate-950 p-1 border border-slate-800">
+          <button id="modeImageBtn" type="button"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition bg-amber-500 text-slate-950">
+            1. Nhận diện Hình ảnh
+          </button>
+          <button id="modeLiveBtn" type="button"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:text-white">
+            2. Camera Trực tiếp & Theo dõi
+          </button>
+        </div>
+
+        <span id="tableCountBadge" class="hidden md:inline-block text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300">
+          Vùng bàn: 0
         </span>
         <button id="btnResetTimer" type="button"
           class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">
-          Reset đồng hồ bàn
+          Reset bộ đếm
         </button>
       </div>
     </div>
   </header>
 
-  <!-- Main 2-Column Dashboard -->
+  <!-- Main Dashboard -->
   <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
 
-    <!-- LEFT COLUMN (7 cols): Upload Controls + Interactive ROI Canvas -->
+    <!-- LEFT COLUMN (7 cols): Controls + Live/Image Viewport + Direct Table Setup -->
     <section class="lg:col-span-7 space-y-5">
 
-      <!-- Control Bar -->
-      <form id="scanForm" class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-4">
+      <!-- CHẾ ĐỘ 1: NHẬN DIỆN HÌNH ẢNH / VIDEO TĨNH -->
+      <form id="panelModeImage" class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-sm font-semibold text-white">Chế độ 1 · Nhận diện Hình ảnh / Video tải lên</h2>
+            <p class="text-xs text-slate-400 mt-0.5">Phát hiện người bằng YOLOv8n (512px) và kiểm tra trạng thái lấp đầy từng vùng bàn</p>
+          </div>
+          <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+            Static Inference
+          </span>
+        </div>
+
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-          <div class="sm:col-span-6">
-            <label class="block text-xs font-medium text-slate-400 mb-1">Nguồn ảnh / Video (hoặc khung hình từ Cam điện thoại)</label>
+          <div class="sm:col-span-7">
+            <label class="block text-xs font-medium text-slate-400 mb-1">Tệp hình ảnh (.jpg, .png, .webp) hoặc video (.mp4)</label>
             <input id="fileInput" type="file" accept=".jpg,.jpeg,.png,.bmp,.webp,.mp4" required
               class="block w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-amber-500 file:text-slate-950 hover:file:bg-amber-400 cursor-pointer bg-slate-950 border border-slate-800 rounded-lg" />
           </div>
 
-          <div class="sm:col-span-3">
-            <label for="maxCapacity" class="block text-xs font-medium text-slate-400 mb-1">Sức chứa tối đa</label>
-            <input id="maxCapacity" type="number" min="1" value="20"
+          <div class="sm:col-span-2">
+            <label for="maxCapacityImg" class="block text-xs font-medium text-slate-400 mb-1">Sức chứa</label>
+            <input id="maxCapacityImg" type="number" min="1" value="20"
               class="w-full px-3 py-2 text-sm bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500" />
           </div>
 
           <div class="sm:col-span-3">
-            <label for="overstayMinutes" class="block text-xs font-medium text-slate-400 mb-1">Ngưỡng lâu (phút)</label>
-            <input id="overstayMinutes" type="number" min="1" value="45"
-              class="w-full px-3 py-2 text-sm bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500" />
+            <button id="btnScan" type="submit"
+              class="w-full px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm transition">
+              Quét Nhận Diện
+            </button>
           </div>
         </div>
-
-        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <p id="statusMsg" class="text-xs text-slate-400">Chọn ảnh/video quán cà phê rồi bấm Quét phân tích.</p>
-          <button id="btnScan" type="submit"
-            class="px-5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm transition shadow-lg shadow-amber-500/10">
-            Quét & Phân tích
-          </button>
-        </div>
+        <p id="statusMsg" class="text-xs text-slate-400">Chọn tệp ảnh/video khu vực để chạy mô hình nhận diện.</p>
       </form>
 
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
-        <div>
-          <h2 class="text-sm font-semibold text-white">Kết nối camera điện thoại</h2>
-          <p class="text-xs text-slate-400 mt-1">Điện thoại và máy chạy CameraCafe cần cùng Wi-Fi. Nhập URL video của IP Webcam, ví dụ http://192.168.1.50:8080/video.</p>
+      <!-- CHẾ ĐỘ 2: CAMERA TRỰC TIẾP 24+ FPS & SET BÀN TRỰC TIẾP -->
+      <div id="panelModeLive" class="hidden bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+              <span>Chế độ 2 · Quay Camera Trực tiếp & Theo dõi thay đổi</span>
+              <span id="liveIndicator" class="hidden inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 live-dot"></span> LIVE
+              </span>
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">Nhập URL IP Webcam điện thoại cùng Wi-Fi (VD: <code class="text-slate-300">http://192.168.1.50:8080/video</code>) hoặc <code class="text-slate-300">0</code> cho webcam máy.</p>
+          </div>
         </div>
-        <div class="flex flex-col sm:flex-row gap-2">
-          <input id="cameraUrl" type="url" autocomplete="url" placeholder="http://192.168.1.50:8080/video"
-            class="min-w-0 flex-1 px-3 py-2 text-sm bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500" />
-          <button id="btnConnectCamera" type="button"
-            class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium">
-            Kết nối
-          </button>
-          <button id="btnDisconnectCamera" type="button" disabled
-            class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-sm">
-            Ngắt kết nối
-          </button>
+
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+          <div class="sm:col-span-6">
+            <label for="cameraUrl" class="block text-xs font-medium text-slate-400 mb-1"> Nguồn luồng Camera cố định</label>
+            <input id="cameraUrl" type="text" autocomplete="url" placeholder="http://192.168.1.50:8080/video hoặc 0"
+              class="w-full px-3 py-2 text-sm bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+
+          <div class="sm:col-span-2">
+            <label for="maxCapacityLive" class="block text-xs font-medium text-slate-400 mb-1">Sức chứa</label>
+            <input id="maxCapacityLive" type="number" min="1" value="20"
+              class="w-full px-3 py-2 text-sm bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+
+          <div class="sm:col-span-4 flex gap-2">
+            <button id="btnConnectCamera" type="button"
+              class="flex-1 px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-sm font-semibold transition">
+              Bật Camera
+            </button>
+            <button id="btnDisconnectCamera" type="button" disabled
+              class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-sm transition">
+              Dừng
+            </button>
+          </div>
         </div>
-        <p id="cameraConnectionStatus" class="text-xs text-slate-400" role="status">Chưa kết nối camera.</p>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80 text-xs">
+          <p id="cameraConnectionStatus" class="text-slate-400" role="status">Camera chưa kết nối.</p>
+          <div class="flex items-center gap-3 text-slate-300 font-mono text-[11px]">
+            <span>Video: <b id="metricStreamFps" class="text-emerald-400">0.0</b> FPS</span>
+            <span>AI: <b id="metricAiFps" class="text-amber-400">0.0</b> Hz</span>
+            <span>Conf TB: <b id="metricAvgConf" class="text-sky-400">0%</b></span>
+          </div>
+        </div>
       </div>
 
-      <!-- Visual Viewport & ROI Table Drawer -->
+      <!-- KHUNG HIỂN THỊ NHẬN DIỆN & VẼ BÀN TRỰC TIẾP TRÊN CAMERA -->
       <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-        <!-- Viewport Toolbar -->
-        <div class="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-900/60">
+        <!-- Toolbar -->
+        <div class="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-900/70">
           <div class="flex items-center gap-1.5">
-            <button id="tabResult" type="button"
-              class="px-3 py-1 rounded-md text-xs font-medium bg-amber-500 text-slate-950">
-              Kết quả AI
+            <button id="tabView" type="button"
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950">
+              Màn hình Nhận diện
             </button>
             <button id="tabDraw" type="button"
-              class="px-3 py-1 rounded-md text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">
-              Vẽ vùng bàn (ROI)
+              class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">
+              Set Vùng Bàn trực tiếp (ROI)
             </button>
           </div>
 
-          <!-- ROI Drawing Actions (Hidden when viewing AI Result) -->
+          <!-- Công cụ Set Bàn trực tiếp -->
           <div id="drawToolbar" class="hidden flex flex-wrap items-center gap-1.5">
+            <button id="btnGrabCameraFrame" type="button"
+              class="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium">
+              Lấy khung Camera hiện tại
+            </button>
             <button id="btnFinishPolygon" type="button"
               class="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium">
               + Chốt bàn (<span id="pointCounter">0</span> điểm)
@@ -133,38 +182,39 @@
             </button>
             <button id="btnSaveTables" type="button"
               class="px-3 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold">
-              Lưu cấu hình
+              Lưu & Áp dụng ngay
             </button>
           </div>
         </div>
 
-        <!-- Canvas / Image Container -->
-        <div class="relative bg-slate-950 min-h-[360px] flex items-center justify-center p-2">
+        <!-- Khung hình Video / Ảnh / Canvas Vẽ Bàn -->
+        <div class="relative bg-slate-950 min-h-[380px] flex items-center justify-center p-2">
           <div id="emptyPlaceholder" class="text-center py-16 px-4">
-            <p class="text-sm text-slate-400">Chưa có khung hình hiển thị</p>
-            <p class="text-xs text-slate-500 mt-1">Tải lên ảnh/video mặt bằng quán để bắt đầu quét hoặc vẽ vùng tọa độ từng bàn</p>
+            <p class="text-sm text-slate-400">Chưa có tín hiệu hình ảnh</p>
+            <p class="text-xs text-slate-500 mt-1">Chọn ảnh để nhận diện (Chế độ 1) hoặc Bật Camera trực tiếp (Chế độ 2)</p>
           </div>
 
-          <!-- AI Output Image -->
-          <img id="resultImage" alt="Kết quả phân tích" class="hidden max-h-[540px] w-auto rounded-lg object-contain" />
+          <!-- Khung hiển thị kết quả Ảnh tĩnh HOẶC Luồng MJPEG 24+ FPS -->
+          <img id="viewportImage" alt="Khung hình nhận diện AI"
+            class="hidden max-h-[540px] w-auto rounded-lg object-contain select-none" />
 
-          <!-- Interactive Canvas for Drawing Table Polygons -->
+          <!-- Canvas tương tác để vẽ vùng bàn trực tiếp ngay trên khung Camera / Ảnh -->
           <div id="canvasWrapper" class="hidden relative inline-block">
             <canvas id="roiCanvas" class="max-h-[540px] w-auto rounded-lg cursor-crosshair block"></canvas>
           </div>
         </div>
 
-        <!-- Helper Footer for Drawing Mode -->
-        <div id="drawHint" class="hidden px-4 py-2.5 bg-slate-950/90 border-t border-slate-800 text-xs text-slate-400 flex items-center justify-between">
-          <span>Click chuột trái lên ảnh để chấm các góc của bàn (tối thiểu 3 điểm) → Bấm <b>Chốt bàn</b> → Bấm <b>Lưu cấu hình</b>.</span>
+        <!-- Hướng dẫn vẽ bàn -->
+        <div id="drawHint" class="hidden px-4 py-2.5 bg-slate-950/90 border-t border-slate-800 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2">
+          <span>Click chấm các góc bàn trên khung hình (≥ 3 điểm) → <b>+ Chốt bàn</b> → <b>Lưu & Áp dụng ngay</b> (cập nhật tức thì lên Camera đang quay).</span>
           <span id="drawStatus" class="text-amber-400 font-medium"></span>
         </div>
       </div>
 
-      <!-- Recent History Table -->
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+      <!-- Lịch sử quét (Chỉ hiện ở Chế độ 1: Nhận diện Hình ảnh) -->
+      <div id="historySection" class="bg-slate-900 border border-slate-800 rounded-xl p-4">
         <div class="flex items-center justify-between mb-3">
-          <h2 class="text-sm font-semibold text-white">Lịch sử quét gần đây</h2>
+          <h2 class="text-sm font-semibold text-white">Lịch sử báo cáo nhận diện ảnh/video</h2>
           <button id="btnRefreshHistory" type="button" class="text-xs text-amber-400 hover:underline">Làm mới</button>
         </div>
         <div class="overflow-x-auto">
@@ -172,10 +222,10 @@
             <thead class="text-slate-400 border-b border-slate-800">
               <tr>
                 <th class="pb-2 pr-3">Thời gian</th>
-                <th class="pb-2 pr-3">Tệp</th>
-                <th class="pb-2 pr-3">Khách</th>
-                <th class="pb-2 pr-3">Tỷ lệ</th>
-                <th class="pb-2">Trạng thái</th>
+                <th class="pb-2 pr-3">Tệp nguồn</th>
+                <th class="pb-2 pr-3">Số người</th>
+                <th class="pb-2 pr-3">Mật độ</th>
+                <th class="pb-2">Đánh giá</th>
               </tr>
             </thead>
             <tbody id="historyBody" class="divide-y divide-slate-800/70 text-slate-300">
@@ -187,52 +237,68 @@
 
     </section>
 
-    <!-- RIGHT COLUMN (5 cols): KPIs + Manager's Table View -->
+    <!-- RIGHT COLUMN (5 cols): BÁO CÁO NHẬN DIỆN THUẦN TÚY (KPIs + Trạng thái từng bàn + Nhật ký biến động) -->
     <aside class="lg:col-span-5 space-y-5">
 
-      <!-- 4 KPI Cards -->
+      <!-- 4 Thẻ Chỉ Số Báo Cáo Nhận Diện -->
       <div class="grid grid-cols-2 gap-3">
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <p class="text-xs text-slate-400">Bàn trống hiện tại</p>
+          <p class="text-xs text-slate-400">Số người phát hiện</p>
+          <p id="kpiPersonCount" class="text-2xl font-bold text-white mt-1">0 / 20</p>
+          <p id="kpiOccupancyRate" class="text-[11px] text-slate-500 mt-1">Tỷ lệ lấp đầy: 0%</p>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <p class="text-xs text-slate-400">Tình trạng Bàn trống</p>
           <p id="kpiAvailableTables" class="text-2xl font-bold text-emerald-400 mt-1">-- / --</p>
-          <p id="kpiOccupiedText" class="text-[11px] text-slate-500 mt-1">Chưa có dữ liệu bàn</p>
+          <p id="kpiOccupiedText" class="text-[11px] text-slate-500 mt-1">Chưa đặt vùng bàn</p>
         </div>
 
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
           <p class="text-xs text-slate-400">Thời gian ngồi TB</p>
           <p id="kpiAvgDwell" class="text-2xl font-bold text-amber-400 mt-1">00:00</p>
-          <p class="text-[11px] text-slate-500 mt-1">Tính trên các bàn có khách</p>
+          <p class="text-[11px] text-slate-500 mt-1">Trung bình các bàn đang có người</p>
         </div>
 
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <p class="text-xs text-slate-400">Tổng khách trong quán</p>
-          <p id="kpiPersonCount" class="text-2xl font-bold text-white mt-1">0</p>
-          <p id="kpiOccupancyRate" class="text-[11px] text-slate-500 mt-1">Công suất: 0%</p>
-        </div>
-
-        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-          <p class="text-xs text-slate-400">Mức độ đông đúc</p>
-          <p id="kpiCrowdStatus" class="text-lg font-bold text-slate-200 mt-1.5">Chờ quét</p>
-          <p id="kpiFramesInfo" class="text-[11px] text-slate-500 mt-1">--</p>
+          <p class="text-xs text-slate-400">Mật độ khu vực</p>
+          <p id="kpiCrowdStatus" class="text-lg font-bold text-slate-200 mt-1.5">Chờ dữ liệu</p>
+          <p id="kpiInferenceInfo" class="text-[11px] text-slate-500 mt-1">--</p>
         </div>
       </div>
 
-      <!-- Customer and Table Management -->
+      <!-- Báo cáo trạng thái từng bàn theo thời gian thực -->
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
         <div class="flex items-center justify-between mb-3">
           <div>
-            <h2 class="text-sm font-semibold text-white">Quản lý khách hàng & bàn</h2>
-            <p class="text-xs text-slate-400">Thông tin ngắn gọn theo từng bàn; order do nhân viên nhập</p>
+            <h2 class="text-sm font-semibold text-white">Báo cáo trạng thái từng bàn</h2>
+            <p class="text-xs text-slate-400">Theo dõi bàn trống/có người, thời điểm vào và thời lượng ngồi</p>
           </div>
+          <span id="reportSourceBadge" class="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+            Chờ quét
+          </span>
         </div>
 
-        <div id="managerStatus" class="text-xs text-slate-400 mb-3" role="status">Chưa có dữ liệu giám sát bàn.</div>
-        <div id="managerCrowdAlert" class="hidden mb-3 p-3 rounded-lg bg-amber-950/50 border border-amber-500/60 text-amber-200 text-sm" role="alert"></div>
-        <div id="tablesGrid" class="space-y-2.5">
-          <div class="text-center py-10 px-4 border border-dashed border-slate-800 rounded-lg">
-            <p class="text-xs text-slate-400">Chưa có dữ liệu giám sát bàn.</p>
-            <p class="text-[11px] text-slate-500 mt-1">Lưu vùng bàn trước, rồi kết nối camera hoặc quét ảnh.</p>
+        <div id="tablesGrid" class="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+          <div class="text-center py-8 px-4 border border-dashed border-slate-800 rounded-lg">
+            <p class="text-xs text-slate-400">Chưa có vùng bàn nào được thiết lập.</p>
+            <p class="text-[11px] text-slate-500 mt-1">Bấm <b>Set Vùng Bàn trực tiếp (ROI)</b> để chấm toạ độ bàn ngay trên camera hoặc ảnh.</p>
           </div>
+        </div>
+      </div>
+
+      <!-- Nhật ký thay đổi trong khu vực (Real-time Activity Log) -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h2 class="text-sm font-semibold text-white">Nhật ký biến động khu vực</h2>
+            <p class="text-xs text-slate-400">Tự động ghi lại khi có người vào bàn, thêm người hoặc rời bàn</p>
+          </div>
+          <span id="eventCountBadge" class="text-[11px] text-slate-400">0 sự kiện</span>
+        </div>
+
+        <div id="eventsTimeline" class="space-y-2 max-h-[240px] overflow-y-auto pr-1 text-xs">
+          <p class="text-slate-500 text-center py-6">Kết nối camera trực tiếp để theo dõi diễn biến thay đổi theo thời gian thực.</p>
         </div>
       </div>
 
@@ -241,41 +307,55 @@
 
   <script>
     // ================= STATE =================
-    let savedTables = [];        // [{id: "T1", points: [[x, y], ...]}] (normalized 0..1)
-    let currentPolygon = [];     // [[x, y], ...] đang vẽ dở (normalized 0..1)
-    let baseImageObj = null;     // HTMLImageElement để vẽ nền lên canvas
-    let lastResultUrl = "";
-    let lastOriginalUrl = "";
-    let lastLiveFrameAt = "";
-    let lastScanData = null;
-    let activeTab = "result";    // "result" | "draw"
+    let appMode = "image";         // "image" | "live"
+    let viewTab = "view";          // "view" | "draw"
+    let savedTables = [];          // [{id: "T1", points: [[x, y], ...]}]
+    let currentPolygon = [];       // [[x, y], ...]
+    let baseImageObj = null;       // Ảnh nền cho canvas vẽ bàn
+    let staticResultUrl = "";      // URL ảnh kết quả ở Chế độ 1
+    let staticOriginalUrl = "";    // URL ảnh gốc ở Chế độ 1
+    let lastStaticData = null;     // Kết quả báo cáo gần nhất ở Chế độ 1
+    let cameraRunning = false;     // Trạng thái luồng camera MJPEG
+    let streamAttached = false;
 
-    // ================= DOM ELEMENTS =================
-    const scanForm = document.getElementById("scanForm");
+    // ================= DOM =================
+    const modeImageBtn = document.getElementById("modeImageBtn");
+    const modeLiveBtn = document.getElementById("modeLiveBtn");
+    const panelModeImage = document.getElementById("panelModeImage");
+    const panelModeLive = document.getElementById("panelModeLive");
+    const historySection = document.getElementById("historySection");
+
     const fileInput = document.getElementById("fileInput");
     const btnScan = document.getElementById("btnScan");
     const statusMsg = document.getElementById("statusMsg");
+    const maxCapacityImg = document.getElementById("maxCapacityImg");
+    const maxCapacityLive = document.getElementById("maxCapacityLive");
+
     const cameraUrl = document.getElementById("cameraUrl");
-    const cameraConnectionStatus = document.getElementById("cameraConnectionStatus");
     const btnConnectCamera = document.getElementById("btnConnectCamera");
     const btnDisconnectCamera = document.getElementById("btnDisconnectCamera");
-    const managerStatus = document.getElementById("managerStatus");
-    const managerCrowdAlert = document.getElementById("managerCrowdAlert");
-    const tablesGrid = document.getElementById("tablesGrid");
-    cameraUrl.value = localStorage.getItem("cameracafe.cameraUrl") || "";
+    const cameraConnectionStatus = document.getElementById("cameraConnectionStatus");
+    const liveIndicator = document.getElementById("liveIndicator");
 
-    const tabResult = document.getElementById("tabResult");
+    const tabView = document.getElementById("tabView");
     const tabDraw = document.getElementById("tabDraw");
     const drawToolbar = document.getElementById("drawToolbar");
     const drawHint = document.getElementById("drawHint");
     const drawStatus = document.getElementById("drawStatus");
     const pointCounter = document.getElementById("pointCounter");
+    const btnGrabCameraFrame = document.getElementById("btnGrabCameraFrame");
 
     const emptyPlaceholder = document.getElementById("emptyPlaceholder");
-    const resultImage = document.getElementById("resultImage");
+    const viewportImage = document.getElementById("viewportImage");
     const canvasWrapper = document.getElementById("canvasWrapper");
     const roiCanvas = document.getElementById("roiCanvas");
     const ctx = roiCanvas.getContext("2d");
+
+    const tablesGrid = document.getElementById("tablesGrid");
+    const eventsTimeline = document.getElementById("eventsTimeline");
+    const reportSourceBadge = document.getElementById("reportSourceBadge");
+
+    cameraUrl.value = localStorage.getItem("cameracafe.cameraUrl") || "";
 
     // ================= HELPERS =================
     function escapeHtml(str) {
@@ -288,86 +368,178 @@
         .replace(/'/g, "&#39;");
     }
 
-    function toCanvasTable(table) {
-      return { id: table.id, points: table.points || table.polygon || [] };
+    function toCanvasTable(t) {
+      return { id: t.id, points: t.points || t.polygon || [] };
     }
 
-    function toApiTable(table) {
-      return { id: table.id, polygon: table.points || table.polygon || [] };
+    function toApiTable(t) {
+      return { id: t.id, polygon: t.points || t.polygon || [] };
     }
 
     function updateTableBadge() {
-      document.getElementById("tableCountBadge").textContent = `Đã cấu hình: ${savedTables.length} bàn`;
+      document.getElementById("tableCountBadge").textContent = `Vùng bàn: ${savedTables.length}`;
     }
 
-    // ================= VIEWPORT & TABS =================
-    function switchTab(tab) {
-      activeTab = tab;
-      if (tab === "result") {
-        tabResult.className = "px-3 py-1 rounded-md text-xs font-medium bg-amber-500 text-slate-950";
-        tabDraw.className = "px-3 py-1 rounded-md text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700";
+    // Đồng bộ giá trị sức chứa giữa 2 chế độ
+    maxCapacityImg.addEventListener("change", () => { maxCapacityLive.value = maxCapacityImg.value; });
+    maxCapacityLive.addEventListener("change", () => { maxCapacityImg.value = maxCapacityLive.value; });
+
+    // ================= CHUYỂN ĐỔI 2 CHẾ ĐỘ CHÍNH =================
+    function setMode(mode) {
+      appMode = mode;
+      if (mode === "image") {
+        modeImageBtn.className = "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition bg-amber-500 text-slate-950";
+        modeLiveBtn.className = "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:text-white";
+        panelModeImage.classList.remove("hidden");
+        panelModeLive.classList.add("hidden");
+        historySection.classList.remove("hidden");
+        detachLiveStream();
+        refreshViewport();
+        if (lastStaticData) {
+          renderStaticReport(lastStaticData);
+        }
+      } else {
+        modeLiveBtn.className = "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition bg-emerald-500 text-slate-950";
+        modeImageBtn.className = "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-slate-300 hover:text-white";
+        panelModeLive.classList.remove("hidden");
+        panelModeImage.classList.add("hidden");
+        historySection.classList.add("hidden");
+        refreshViewport();
+        pollCameraStatus();
+      }
+    }
+
+    modeImageBtn.addEventListener("click", () => setMode("image"));
+    modeLiveBtn.addEventListener("click", () => setMode("live"));
+
+    // ================= QUẢN LÝ MÀN HÌNH XEM & VẼ BÀN TRỰC TIẾP =================
+    function attachLiveStream() {
+      if (!streamAttached) {
+        viewportImage.src = `/api/camera/stream?t=${Date.now()}`;
+        streamAttached = true;
+      }
+      emptyPlaceholder.classList.add("hidden");
+      viewportImage.classList.remove("hidden");
+    }
+
+    function detachLiveStream() {
+      if (streamAttached) {
+        viewportImage.removeAttribute("src");
+        streamAttached = false;
+      }
+    }
+
+    async function grabFrameForDrawing() {
+      // Nếu đang ở chế độ Camera Live và camera đang chạy -> chụp trực tiếp frame sạch từ camera!
+      if (cameraRunning) {
+        drawStatus.textContent = "Đang chụp khung hình trực tiếp từ camera...";
+        try {
+          const res = await fetch(`/api/camera/raw-frame?t=${Date.now()}`);
+          if (res.ok) {
+            const blob = await res.blob();
+            const objUrl = URL.createObjectURL(blob);
+            loadBaseImage(objUrl, () => {
+              drawStatus.textContent = "Đã lấy khung hình trực tiếp từ camera. Hãy click chấm các góc bàn!";
+            });
+            return;
+          }
+        } catch (e) {
+          // fallback bên dưới
+        }
+      }
+      if (staticOriginalUrl) {
+        loadBaseImage(staticOriginalUrl);
+      }
+    }
+
+    function switchViewTab(tab) {
+      viewTab = tab;
+      if (tab === "view") {
+        tabView.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950";
+        tabDraw.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700";
         drawToolbar.classList.add("hidden");
         drawHint.classList.add("hidden");
         canvasWrapper.classList.add("hidden");
-
-        if (lastResultUrl) {
-          emptyPlaceholder.classList.add("hidden");
-          resultImage.src = lastResultUrl;
-          resultImage.classList.remove("hidden");
-        } else {
-          resultImage.classList.add("hidden");
-          emptyPlaceholder.classList.remove("hidden");
-        }
+        refreshViewport();
       } else {
-        tabDraw.className = "px-3 py-1 rounded-md text-xs font-medium bg-amber-500 text-slate-950";
-        tabResult.className = "px-3 py-1 rounded-md text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700";
+        tabDraw.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-slate-950";
+        tabView.className = "px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700";
         drawToolbar.classList.remove("hidden");
         drawHint.classList.remove("hidden");
-        resultImage.classList.add("hidden");
+        btnGrabCameraFrame.classList.toggle("hidden", !cameraRunning && appMode !== "live");
+        viewportImage.classList.add("hidden");
 
-        if (baseImageObj) {
+        if (appMode === "live" && cameraRunning) {
+          grabFrameForDrawing();
+        } else if (baseImageObj) {
           emptyPlaceholder.classList.add("hidden");
           canvasWrapper.classList.remove("hidden");
           renderCanvas();
         } else {
           canvasWrapper.classList.add("hidden");
           emptyPlaceholder.classList.remove("hidden");
+          drawStatus.textContent = "Hãy bật Camera hoặc chọn 1 bức ảnh để làm nền vẽ bàn.";
         }
       }
     }
 
-    tabResult.addEventListener("click", () => switchTab("result"));
-    tabDraw.addEventListener("click", () => switchTab("draw"));
+    function refreshViewport() {
+      if (viewTab !== "view") return;
+      canvasWrapper.classList.add("hidden");
 
-    // Load local preview immediately when user selects an image file
+      if (appMode === "live") {
+        if (cameraRunning) {
+          attachLiveStream();
+        } else {
+          detachLiveStream();
+          viewportImage.classList.add("hidden");
+          emptyPlaceholder.classList.remove("hidden");
+        }
+      } else {
+        detachLiveStream();
+        if (staticResultUrl) {
+          emptyPlaceholder.classList.add("hidden");
+          viewportImage.src = staticResultUrl;
+          viewportImage.classList.remove("hidden");
+        } else {
+          viewportImage.classList.add("hidden");
+          emptyPlaceholder.classList.remove("hidden");
+        }
+      }
+    }
+
+    tabView.addEventListener("click", () => switchViewTab("view"));
+    tabDraw.addEventListener("click", () => switchViewTab("draw"));
+    btnGrabCameraFrame.addEventListener("click", grabFrameForDrawing);
+
+    // Xem trước ảnh ngay khi chọn file ở Chế độ 1
     fileInput.addEventListener("change", () => {
       const file = fileInput.files[0];
       if (!file) return;
       if (file.type.startsWith("image/")) {
         const reader = new FileReader();
-        reader.onload = (e) => {
-          loadBaseImage(e.target.result);
-        };
+        reader.onload = (e) => loadBaseImage(e.target.result);
         reader.readAsDataURL(file);
       }
     });
 
-    function loadBaseImage(src) {
+    function loadBaseImage(src, onDone) {
       const img = new Image();
       img.onload = () => {
         baseImageObj = img;
         roiCanvas.width = img.naturalWidth;
         roiCanvas.height = img.naturalHeight;
-        if (activeTab === "draw") {
+        if (viewTab === "draw") {
           emptyPlaceholder.classList.add("hidden");
           canvasWrapper.classList.remove("hidden");
           renderCanvas();
         }
+        if (typeof onDone === "function") onDone();
       };
       img.src = src;
     }
 
-    // ================= CANVAS ROI DRAWING =================
+    // ================= VẼ ĐA GIÁC VÙNG BÀN (ROI CANVAS) =================
     function renderCanvas() {
       if (!baseImageObj) return;
       const w = roiCanvas.width;
@@ -375,7 +547,6 @@
       ctx.clearRect(0, 0, w, h);
       ctx.drawImage(baseImageObj, 0, 0, w, h);
 
-      // Draw saved polygons
       savedTables.forEach((tbl) => {
         if (!tbl.points || tbl.points.length < 3) return;
         ctx.beginPath();
@@ -386,20 +557,19 @@
           else ctx.lineTo(px, py);
         });
         ctx.closePath();
-        ctx.fillStyle = "rgba(16, 185, 129, 0.22)";
+        ctx.fillStyle = "rgba(16, 185, 129, 0.25)";
         ctx.fill();
-        ctx.lineWidth = Math.max(2, w / 350);
+        ctx.lineWidth = Math.max(2, w / 340);
         ctx.strokeStyle = "#10b981";
         ctx.stroke();
 
-        // Draw Table ID Label
-        const [lx, ly] = tbl.points[0];
-        ctx.font = `bold ${Math.max(14, Math.round(w / 45))}px sans-serif`;
-        ctx.fillStyle = "#10b981";
-        ctx.fillText(tbl.id, lx * w + 6, ly * h - 6);
+        const cx = tbl.points.reduce((s, p) => s + p[0], 0) / tbl.points.length * w;
+        const cy = tbl.points.reduce((s, p) => s + p[1], 0) / tbl.points.length * h;
+        ctx.font = `bold ${Math.max(14, Math.round(w / 42))}px sans-serif`;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(tbl.id, cx - 12, cy + 5);
       });
 
-      // Draw in-progress polygon
       if (currentPolygon.length > 0) {
         ctx.beginPath();
         currentPolygon.forEach(([nx, ny], idx) => {
@@ -408,13 +578,13 @@
           if (idx === 0) ctx.moveTo(px, py);
           else ctx.lineTo(px, py);
         });
-        ctx.lineWidth = Math.max(2, w / 350);
+        ctx.lineWidth = Math.max(2, w / 340);
         ctx.strokeStyle = "#f59e0b";
         ctx.stroke();
 
         currentPolygon.forEach(([nx, ny]) => {
           ctx.beginPath();
-          ctx.arc(nx * w, ny * h, Math.max(4, w / 180), 0, Math.PI * 2);
+          ctx.arc(nx * w, ny * h, Math.max(4, w / 170), 0, Math.PI * 2);
           ctx.fillStyle = "#fbbf24";
           ctx.fill();
         });
@@ -423,7 +593,7 @@
     }
 
     roiCanvas.addEventListener("click", (e) => {
-      if (activeTab !== "draw" || !baseImageObj) return;
+      if (viewTab !== "draw" || !baseImageObj) return;
       const rect = roiCanvas.getBoundingClientRect();
       const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
       const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
@@ -434,18 +604,15 @@
 
     document.getElementById("btnFinishPolygon").addEventListener("click", () => {
       if (currentPolygon.length < 3) {
-        drawStatus.textContent = "Cần ít nhất 3 điểm để tạo vùng bàn!";
+        drawStatus.textContent = "Cần chấm ít nhất 3 góc để tạo vùng bàn!";
         return;
       }
       const nextNum = savedTables.length + 1;
-      savedTables.push({
-        id: `T${nextNum}`,
-        points: [...currentPolygon]
-      });
+      savedTables.push({ id: `T${nextNum}`, points: [...currentPolygon] });
       currentPolygon = [];
       updateTableBadge();
       renderCanvas();
-      drawStatus.textContent = `Đã thêm bàn T${nextNum}. Nhớ bấm Lưu cấu hình!`;
+      drawStatus.textContent = `Đã tạo bàn T${nextNum}. Bấm "Lưu & Áp dụng ngay" để hoàn tất.`;
     });
 
     document.getElementById("btnUndoPoint").addEventListener("click", () => {
@@ -463,10 +630,16 @@
       savedTables = [];
       updateTableBadge();
       renderCanvas();
-      drawStatus.textContent = "Đã xóa toàn bộ vùng bàn trên khung hình.";
+      drawStatus.textContent = "Đã xóa danh sách bàn trên khung vẽ.";
     });
 
     document.getElementById("btnSaveTables").addEventListener("click", async () => {
+      // Tự động chốt đa giác đang vẽ dở nếu đủ >= 3 điểm
+      if (currentPolygon.length >= 3) {
+        const nextNum = savedTables.length + 1;
+        savedTables.push({ id: `T${nextNum}`, points: [...currentPolygon] });
+        currentPolygon = [];
+      }
       try {
         const res = await fetch("/api/tables", {
           method: "POST",
@@ -474,158 +647,32 @@
           body: JSON.stringify({ tables: savedTables.map(toApiTable) })
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Lỗi lưu cấu hình bàn");
+        if (!res.ok) throw new Error(data.error || "Không lưu được vùng bàn");
         savedTables = (data.tables || []).map(toCanvasTable);
         updateTableBadge();
         renderCanvas();
-        drawStatus.textContent = "✓ Đã lưu cấu hình bàn vào hệ thống!";
+        drawStatus.textContent = "✓ Đã lưu & áp dụng trực tiếp vùng bàn!";
+        if (appMode === "live" && cameraRunning) {
+          setTimeout(() => switchViewTab("view"), 500);
+        }
       } catch (err) {
         drawStatus.textContent = `Lỗi: ${err.message}`;
       }
     });
 
-    // ================= API INTERACTIONS =================
-    async function fetchSavedTables() {
-      try {
-        const res = await fetch("/api/tables");
-        const data = await res.json();
-        if (res.ok && Array.isArray(data.tables)) {
-          savedTables = data.tables.map(toCanvasTable);
-          updateTableBadge();
-        }
-      } catch (e) {
-        console.error("Không tải được tables.json", e);
-      }
-    }
-
-    document.getElementById("btnResetTimer").addEventListener("click", async () => {
-      try {
-        const res = await fetch("/api/tables/reset", { method: "POST" });
-        const data = await res.json();
-        if (res.ok) {
-          statusMsg.textContent = data.message || "Đã reset đồng hồ đếm giờ các bàn.";
-        }
-      } catch (e) {
-        statusMsg.textContent = "Lỗi khi reset đồng hồ bàn.";
-      }
-    });
-
-    btnConnectCamera.addEventListener("click", async () => {
-      btnConnectCamera.disabled = true;
-      cameraConnectionStatus.textContent = "Đang yêu cầu kết nối camera...";
-      try {
-        const res = await fetch("/api/camera/start", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            url: cameraUrl.value.trim(),
-            max_capacity: document.getElementById("maxCapacity").value
-          })
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Không kết nối được camera");
-        localStorage.setItem("cameracafe.cameraUrl", cameraUrl.value.trim());
-        switchTab("result");
-        await refreshCameraStatus();
-      } catch (err) {
-        cameraConnectionStatus.textContent = `Lỗi: ${err.message}`;
-      } finally {
-        btnConnectCamera.disabled = false;
-      }
-    });
-
-    btnDisconnectCamera.addEventListener("click", async () => {
-      try {
-        const res = await fetch("/api/camera/stop", { method: "POST" });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Không dừng được camera");
-        await refreshCameraStatus();
-      } catch (err) {
-        cameraConnectionStatus.textContent = `Lỗi: ${err.message}`;
-      }
-    });
-
-    async function refreshCameraStatus() {
-      try {
-        const res = await fetch("/api/camera/status");
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Không lấy được trạng thái camera");
-        if (data.camera_url && !cameraUrl.value) cameraUrl.value = data.camera_url;
-
-        const connectionStatus = data.connection_status || data.status;
-        cameraConnectionStatus.textContent = data.error
-          ? `${connectionStatus}: ${data.error}`
-          : connectionStatus;
-        const busy = ["connecting", "running", "reconnecting", "stopping"].includes(data.state);
-        btnConnectCamera.disabled = busy;
-        btnDisconnectCamera.disabled = !busy;
-
-        if (data.last_frame_at) {
-          renderLiveDashboard(data);
-          renderManagerPanel(data, data.state === "running");
-          if (data.last_frame_at !== lastLiveFrameAt) {
-            lastLiveFrameAt = data.last_frame_at;
-            lastResultUrl = `/api/camera/frame?t=${Date.now()}`;
-            if (activeTab === "result") {
-              emptyPlaceholder.classList.add("hidden");
-              resultImage.src = lastResultUrl;
-              resultImage.classList.remove("hidden");
-            }
-          }
-        } else if (data.state !== "stopped" || !lastScanData) {
-          renderManagerPanel(data, false);
-        } else {
-          renderManagerPanel(lastScanData, false);
-        }
-      } catch (err) {
-        cameraConnectionStatus.textContent = `Lỗi trạng thái camera: ${err.message}`;
-      }
-    }
-
-    tablesGrid.addEventListener("click", async (event) => {
-      const button = event.target.closest("[data-order-table]");
-      if (!button) return;
-      const card = button.closest("[data-table-card]");
-      const input = card && card.querySelector("[data-order-input]");
-      const orderText = input ? input.value.trim() : "";
-      if (!orderText) {
-        if (input) input.focus();
-        return;
-      }
-
-      button.disabled = true;
-      try {
-        const res = await fetch("/api/orders", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            table_id: button.dataset.orderTable,
-            order_text: orderText
-          })
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Không ghi được order");
-        await refreshCameraStatus();
-      } catch (err) {
-        managerStatus.textContent = `Không ghi được order: ${err.message}`;
-      } finally {
-        button.disabled = false;
-      }
-    });
-
-    scanForm.addEventListener("submit", async (e) => {
+    // ================= API CHẾ ĐỘ 1: NHẬN DIỆN HÌNH ẢNH =================
+    panelModeImage.addEventListener("submit", async (e) => {
       e.preventDefault();
       const file = fileInput.files[0];
       if (!file) return;
 
       btnScan.disabled = true;
-      btnScan.textContent = "Đang xử lý AI...";
-      statusMsg.textContent = "Đang nhận diện khách và tính thời gian ngồi từng bàn...";
+      btnScan.textContent = "Đang nhận diện...";
+      statusMsg.textContent = "Mô hình YOLOv8n đang trích xuất đặc trưng và phát hiện người...";
 
       const formData = new FormData();
       formData.append("file", file);
-      formData.append("max_capacity", document.getElementById("maxCapacity").value);
-      formData.append("overstay_minutes", document.getElementById("overstayMinutes").value);
+      formData.append("max_capacity", maxCapacityImg.value);
       if (savedTables.length > 0) {
         formData.append("tables", JSON.stringify(savedTables.map(toApiTable)));
       }
@@ -635,36 +682,122 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Lỗi phân tích");
 
-        // Update images
-        const cacheBuster = `?t=${Date.now()}`;
-        lastResultUrl = data.result_url + cacheBuster;
-        lastOriginalUrl = data.original_url + cacheBuster;
-        loadBaseImage(lastOriginalUrl);
-        switchTab("result");
+        const bust = `?t=${Date.now()}`;
+        staticResultUrl = data.result_url + bust;
+        staticOriginalUrl = data.original_url + bust;
+        loadBaseImage(staticOriginalUrl);
+        lastStaticData = data;
 
-        // Render KPIs & Tables
-        lastScanData = data;
-        renderDashboardResult(data);
-        statusMsg.textContent = `Hoàn tất lúc ${data.timestamp} (${data.frames_analyzed} khung hình).`;
+        switchViewTab("view");
+        renderStaticReport(data);
+        statusMsg.textContent =
+          `Hoàn tất trong ${data.inference_ms || 0} ms · Độ tin cậy TB: ${data.avg_confidence || 0}% (${data.frames_analyzed} khung hình).`;
         fetchHistory();
       } catch (err) {
         statusMsg.textContent = `Lỗi: ${err.message}`;
       } finally {
         btnScan.disabled = false;
-        btnScan.textContent = "Quét & Phân tích";
+        btnScan.textContent = "Quét Nhận Diện";
       }
     });
 
-    function renderDashboardResult(data) {
-      const summary = data.tables_summary || { total: 0, occupied: 0, empty: 0 };
-      document.getElementById("kpiAvailableTables").textContent =
-        summary.total > 0 ? `${summary.empty} / ${summary.total}` : "Chưa vẽ bàn";
-      document.getElementById("kpiOccupiedText").textContent =
-        summary.total > 0 ? `Đang có khách: ${summary.occupied} bàn` : "Vẽ vùng bàn để theo dõi";
+    // ================= API CHẾ ĐỘ 2: CAMERA TRỰC TIẾP =================
+    btnConnectCamera.addEventListener("click", async () => {
+      btnConnectCamera.disabled = true;
+      cameraConnectionStatus.textContent = "Đang khởi tạo luồng camera và mô hình YOLOv8n...";
+      try {
+        const res = await fetch("/api/camera/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url: cameraUrl.value.trim(),
+            max_capacity: maxCapacityLive.value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Không kết nối được camera");
+        localStorage.setItem("cameracafe.cameraUrl", cameraUrl.value.trim());
+        switchViewTab("view");
+        await pollCameraStatus();
+      } catch (err) {
+        cameraConnectionStatus.textContent = `Lỗi: ${err.message}`;
+      } finally {
+        btnConnectCamera.disabled = false;
+      }
+    });
 
-      document.getElementById("kpiAvgDwell").textContent = data.avg_dwell_time || "00:00";
+    btnDisconnectCamera.addEventListener("click", async () => {
+      try {
+        detachLiveStream();
+        await fetch("/api/camera/stop", { method: "POST" });
+        await pollCameraStatus();
+      } catch (err) {
+        cameraConnectionStatus.textContent = `Lỗi dừng camera: ${err.message}`;
+      }
+    });
+
+    document.getElementById("btnResetTimer").addEventListener("click", async () => {
+      try {
+        const res = await fetch("/api/tables/reset", { method: "POST" });
+        const data = await res.json();
+        if (res.ok) {
+          statusMsg.textContent = data.message;
+          pollCameraStatus();
+        }
+      } catch (e) {
+        statusMsg.textContent = "Không reset được bộ đếm.";
+      }
+    });
+
+    async function pollCameraStatus() {
+      try {
+        const res = await fetch("/api/camera/status");
+        const data = await res.json();
+        if (!res.ok) return;
+
+        if (data.camera_url && !cameraUrl.value) {
+          cameraUrl.value = data.camera_url;
+        }
+
+        const busy = ["connecting", "running", "reconnecting", "stopping"].includes(data.state);
+        cameraRunning = data.state === "running";
+        btnConnectCamera.disabled = busy;
+        btnDisconnectCamera.disabled = !busy;
+        liveIndicator.classList.toggle("hidden", !cameraRunning);
+
+        cameraConnectionStatus.textContent = data.error
+          ? `${data.connection_status}: ${data.error}`
+          : data.connection_status;
+
+        document.getElementById("metricStreamFps").textContent = Number(data.stream_fps || 0).toFixed(1);
+        document.getElementById("metricAiFps").textContent = Number(data.ai_fps || 0).toFixed(1);
+        document.getElementById("metricAvgConf").textContent = `${data.avg_confidence || 0}%`;
+
+        if (appMode === "live") {
+          refreshViewport();
+          if (busy || data.last_frame_at) {
+            renderLiveReport(data);
+          }
+        }
+      } catch (e) {
+        // Bỏ qua lỗi mạng tạm thời khi polling
+      }
+    }
+
+    // ================= HIỂN THỊ BÁO CÁO NHẬN DIỆN =================
+    function formatDwell(seconds) {
+      const total = Math.max(0, Math.floor(seconds || 0));
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      return h
+        ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+        : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    }
+
+    function updateCrowdKpi(data, subtitle) {
       document.getElementById("kpiPersonCount").textContent = `${data.person_count} / ${data.max_capacity}`;
-      document.getElementById("kpiOccupancyRate").textContent = `Công suất: ${data.occupancy_rate}%`;
+      document.getElementById("kpiOccupancyRate").textContent = `Tỷ lệ lấp đầy: ${data.occupancy_rate}%`;
 
       const crowdEl = document.getElementById("kpiCrowdStatus");
       crowdEl.textContent = data.status;
@@ -672,116 +805,153 @@
         data.status_level === "high" ? "text-rose-400" :
         data.status_level === "medium" ? "text-amber-400" : "text-emerald-400"
       );
-      document.getElementById("kpiFramesInfo").textContent =
-        data.peak_time_sec !== null ? `Đông nhất tại giây ${data.peak_time_sec}s` : `Đã quét ${data.frames_analyzed} ảnh`;
-
-      renderManagerPanel(data, false);
+      document.getElementById("kpiInferenceInfo").textContent = subtitle;
     }
 
-    function formatDwellTime(seconds) {
-      const total = Math.max(0, Math.floor(seconds || 0));
-      const hours = Math.floor(total / 3600);
-      const minutes = Math.floor((total % 3600) / 60);
-      const remainingSeconds = total % 60;
-      return hours
-        ? `${hours}:${String(minutes).padStart(2, "0")}:${String(remainingSeconds).padStart(2, "0")}`
-        : `${String(minutes).padStart(2, "0")}:${String(remainingSeconds).padStart(2, "0")}`;
+    function renderStaticReport(data) {
+      reportSourceBadge.textContent = "Chế độ Ảnh/Video";
+      const summary = data.tables_summary || { total: 0, occupied: 0, free: 0 };
+      const freeCount = summary.free !== undefined ? summary.free : (summary.empty || 0);
+
+      document.getElementById("kpiAvailableTables").textContent =
+        summary.total > 0 ? `${freeCount} / ${summary.total}` : "Chưa vẽ bàn";
+      document.getElementById("kpiOccupiedText").textContent =
+        summary.total > 0 ? `Có người: ${summary.occupied} bàn · Trống: ${freeCount} bàn` : "Set vùng bàn để phân tích";
+      document.getElementById("kpiAvgDwell").textContent = data.avg_dwell_time || "00:00";
+
+      const sub = data.peak_time_sec !== null && data.peak_time_sec !== undefined
+        ? `Đỉnh tại ${data.peak_time_sec}s · ${data.inference_ms || 0} ms`
+        : `Suy luận: ${data.inference_ms || 0} ms · Conf: ${data.avg_confidence || 0}%`;
+      updateCrowdKpi(data, sub);
+
+      renderTablesCards(data.tables || []);
     }
 
-    function renderLiveDashboard(data) {
+    function renderLiveReport(data) {
+      reportSourceBadge.textContent = cameraRunning ? "Trực tiếp (Real-time)" : data.connection_status;
       const tables = data.tables || [];
-      const occupied = tables.filter((table) => table.occupied);
+      const occupied = tables.filter((t) => t.occupied);
       const free = tables.length - occupied.length;
       const avgDwell = occupied.length
-        ? occupied.reduce((sum, table) => sum + Number(table.seated_seconds || 0), 0) / occupied.length
+        ? occupied.reduce((s, t) => s + Number(t.seated_seconds || 0), 0) / occupied.length
         : 0;
 
       document.getElementById("kpiAvailableTables").textContent =
         tables.length ? `${free} / ${tables.length}` : "Chưa vẽ bàn";
       document.getElementById("kpiOccupiedText").textContent =
-        tables.length ? `Đang có khách: ${occupied.length} bàn` : "Vẽ vùng bàn để theo dõi";
-      document.getElementById("kpiAvgDwell").textContent = formatDwellTime(avgDwell);
-      document.getElementById("kpiPersonCount").textContent =
-        `${data.person_count} / ${data.max_capacity}`;
-      document.getElementById("kpiOccupancyRate").textContent =
-        `Công suất: ${data.occupancy_rate}%`;
+        tables.length ? `Có người: ${occupied.length} bàn · Trống: ${free} bàn` : "Bấm Set Vùng Bàn trực tiếp";
+      document.getElementById("kpiAvgDwell").textContent = formatDwell(avgDwell);
 
-      const crowdEl = document.getElementById("kpiCrowdStatus");
-      crowdEl.textContent = data.status;
-      crowdEl.className = "text-lg font-bold mt-1.5 " + (
-        data.status_level === "high" ? "text-rose-400" :
-        data.status_level === "medium" ? "text-amber-400" : "text-emerald-400"
+      updateCrowdKpi(
+        data,
+        `Stream ${Number(data.stream_fps || 0).toFixed(0)} FPS · AI ${Number(data.ai_fps || 0).toFixed(0)} Hz`
       );
-      document.getElementById("kpiFramesInfo").textContent =
-        `Camera cập nhật ${data.last_frame_at}`;
+
+      renderTablesCards(tables);
+      renderEvents(data.events || []);
     }
 
-    function renderManagerPanel(data, isLive) {
-      const tables = data.tables || [];
-      managerStatus.textContent = isLive
-        ? `Camera trực tiếp · cập nhật ${data.last_frame_at || "đang chờ khung hình"}`
-        : data.state
-          ? `${data.connection_status || data.status}${data.last_frame_at ? ` · khung hình cuối ${data.last_frame_at}` : ""}`
-          : "Đang xem kết quả quét ảnh/video.";
-
-      const crowded = data.crowd_alert || Number(data.occupancy_rate || 0) >= 75;
-      managerCrowdAlert.classList.toggle("hidden", !crowded);
-      managerCrowdAlert.textContent = crowded
-        ? `Quán đang đạt ${data.occupancy_rate}% sức chứa. Từ ngưỡng 75%, quản lý kiểm tra tình hình và chủ động điều phối khách.`
-        : "";
-
-      if (tables.length === 0) {
+    function renderTablesCards(tables) {
+      if (!tables || tables.length === 0) {
         tablesGrid.innerHTML = `
-          <div class="text-center py-6 px-4 border border-dashed border-slate-800 rounded-lg">
-            <p class="text-xs text-slate-400">Chưa có vùng bàn được cấu hình.</p>
-            <p class="text-[11px] text-slate-500 mt-1">Vẽ và lưu vùng bàn trước khi theo dõi khách theo bàn.</p>
+          <div class="text-center py-8 px-4 border border-dashed border-slate-800 rounded-lg">
+            <p class="text-xs text-slate-400">Chưa có vùng bàn được thiết lập.</p>
+            <p class="text-[11px] text-slate-500 mt-1">Chuyển sang tab <b>Set Vùng Bàn trực tiếp (ROI)</b> để khoanh vùng từng bàn trên khung hình.</p>
           </div>`;
         return;
       }
 
-      tablesGrid.innerHTML = tables.map((table) => {
-        const warning = Boolean(table.order_alert || table.overstay);
-        const cardStyle = warning
-          ? "bg-amber-950/30 border-amber-400/80"
-          : table.occupied
-            ? "bg-slate-950 border-slate-700"
-            : "bg-slate-950 border-emerald-500/30";
-        const stateLabel = warning
-          ? "Cần quản lý kiểm tra"
-          : table.occupied
-            ? "Đang có khách"
-            : "Bàn trống";
-        const orderDetails = table.last_order
-          ? `Order gần nhất: ${escapeHtml(table.last_order)} · ${escapeHtml(table.last_order_at)}`
-          : "Chưa ghi nhận order trong phiên này.";
-        const alertDetails = table.order_alert
-          ? `<p class="text-xs font-medium text-amber-200 mt-1">Đã ${escapeHtml(table.minutes_since_order)} phút ${table.last_order ? "từ order gần nhất" : "từ lúc bắt đầu ngồi chưa có order"}.</p>`
-          : "";
-        const orderForm = isLive && table.occupied
-          ? `<div class="flex gap-2 mt-3">
-              <input data-order-input type="text" maxlength="500" placeholder="Nhập món đã order..."
-                class="min-w-0 flex-1 px-2.5 py-2 text-xs bg-slate-900 border border-slate-700 rounded text-white" />
-              <button data-order-table="${escapeHtml(table.id)}" type="button"
-                class="px-3 py-2 text-xs rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold">Ghi order</button>
-            </div>`
-          : "";
-        return `
-          <article data-table-card class="p-3 rounded-lg border ${cardStyle}">
-            <div class="flex items-start justify-between gap-3">
+      tablesGrid.innerHTML = tables.map((t) => {
+        const isOccupied = Boolean(t.occupied);
+        const cardBorder = isOccupied
+          ? "bg-sky-950/25 border-sky-500/50"
+          : "bg-slate-950 border-emerald-500/30";
+        const badgeClass = isOccupied
+          ? "bg-sky-500/20 text-sky-300 border-sky-500/40"
+          : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30";
+        const statusText = isOccupied ? "Đang có người" : "Còn trống";
+
+        const startedTime = t.session_started_at
+          ? t.session_started_at.split(" ")[1] || t.session_started_at
+          : null;
+
+        let detailHtml = "";
+        if (isOccupied) {
+          detailHtml = `
+            <div class="mt-2 grid grid-cols-3 gap-2 text-[11px] bg-slate-900/90 rounded-lg p-2 border border-slate-800">
               <div>
-                <p class="text-sm font-semibold ${warning ? "text-amber-200" : table.occupied ? "text-white" : "text-emerald-400"}">
-                  Bàn ${escapeHtml(table.id)} · ${stateLabel}
-                </p>
-                <p class="text-xs text-slate-300 mt-1">Khách: ${escapeHtml(table.person_count || 0)} · Thời gian ngồi: ${escapeHtml(table.seated_time || "00:00")}</p>
-                ${table.session_started_at ? `<p class="text-xs text-slate-400 mt-1">Bắt đầu: ${escapeHtml(table.session_started_at)}</p>` : ""}
-                ${table.occupied ? `<p class="text-xs text-slate-300 mt-1">${orderDetails}</p>` : ""}
-                ${alertDetails}
+                <span class="text-slate-400 block">Số người</span>
+                <b class="text-white text-xs">${escapeHtml(t.person_count)} người</b>
               </div>
-              <span class="text-xs ${warning ? "text-amber-200" : "text-slate-400"} whitespace-nowrap">${table.occupied ? "Phiên " + escapeHtml(table.sessions || 1) : "Sẵn sàng"}</span>
+              <div>
+                <span class="text-slate-400 block">Vào lúc</span>
+                <b class="text-amber-300 text-xs">${startedTime ? escapeHtml(startedTime) : "Vừa vào"}</b>
+              </div>
+              <div>
+                <span class="text-slate-400 block">Đã ngồi</span>
+                <b class="text-sky-300 text-xs font-mono">${escapeHtml(t.seated_time || "00:00")}</b>
+              </div>
+            </div>`;
+        } else if (t.last_left_at) {
+          detailHtml = `
+            <p class="text-[11px] text-slate-400 mt-1.5">
+              Khách gần nhất rời bàn lúc <b class="text-slate-300">${escapeHtml(t.last_left_at)}</b> (ngồi ${escapeHtml(t.last_duration || "00:00")}) · Tổng ${escapeHtml(t.sessions || 0)} lượt.
+            </p>`;
+        } else {
+          detailHtml = `
+            <p class="text-[11px] text-slate-500 mt-1.5">
+              Bàn sẵn sàng · Tổng thời gian có người: ${escapeHtml(t.total_time || "00:00")} (${escapeHtml(t.sessions || 0)} lượt).
+            </p>`;
+        }
+
+        return `
+          <article class="p-3 rounded-xl border ${cardBorder} transition">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-sm font-bold text-white">Bàn ${escapeHtml(t.id)}</span>
+              <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${badgeClass}">
+                ${statusText}
+              </span>
             </div>
-            ${orderForm}
+            ${detailHtml}
           </article>`;
       }).join("");
+    }
+
+    function renderEvents(events) {
+      document.getElementById("eventCountBadge").textContent = `${events.length} sự kiện`;
+      if (!events.length) {
+        eventsTimeline.innerHTML = `<p class="text-slate-500 text-center py-6">Chưa ghi nhận biến động nào trong phiên này.</p>`;
+        return;
+      }
+
+      eventsTimeline.innerHTML = events.map((ev) => {
+        let dotColor = "bg-slate-400";
+        if (ev.type === "table_occupied") dotColor = "bg-sky-400";
+        else if (ev.type === "table_freed") dotColor = "bg-emerald-400";
+        else if (ev.type === "table_count_changed" || ev.type === "area_count_changed") dotColor = "bg-amber-400";
+
+        return `
+          <div class="flex items-start gap-2.5 p-2 rounded-lg bg-slate-950/80 border border-slate-800/80">
+            <span class="w-2 h-2 rounded-full ${dotColor} mt-1 shrink-0"></span>
+            <div class="min-w-0 flex-1">
+              <p class="text-slate-200 leading-snug">${escapeHtml(ev.message)}</p>
+            </div>
+            <span class="text-[11px] font-mono text-slate-500 shrink-0">${escapeHtml(ev.time)}</span>
+          </div>`;
+      }).join("");
+    }
+
+    async function fetchSavedTables() {
+      try {
+        const res = await fetch("/api/tables");
+        const data = await res.json();
+        if (res.ok && Array.isArray(data.tables)) {
+          savedTables = data.tables.map(toCanvasTable);
+          updateTableBadge();
+        }
+      } catch (e) {
+        console.error(e);
+      }
     }
 
     async function fetchHistory() {
@@ -790,30 +960,30 @@
         const res = await fetch("/api/history?limit=10");
         const rows = await res.json();
         if (!Array.isArray(rows) || rows.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-slate-500">Chưa có lịch sử quét.</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-slate-500">Chưa có lịch sử nhận diện.</td></tr>`;
           return;
         }
         tbody.innerHTML = rows.map((r) => `
           <tr class="hover:bg-slate-800/40">
             <td class="py-2 pr-3 whitespace-nowrap text-slate-400">${escapeHtml(r.timestamp)}</td>
-            <td class="py-2 pr-3 max-w-[140px] truncate" title="${escapeHtml(r.image_name)}">${escapeHtml(r.image_name)}</td>
+            <td class="py-2 pr-3 max-w-[150px] truncate" title="${escapeHtml(r.image_name)}">${escapeHtml(r.image_name)}</td>
             <td class="py-2 pr-3 font-medium">${r.person_count}/${r.max_capacity}</td>
             <td class="py-2 pr-3">${r.occupancy_rate}%</td>
             <td class="py-2">${escapeHtml(r.status)}</td>
           </tr>
         `).join("");
       } catch (e) {
-        tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-rose-400">Lỗi tải lịch sử.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-rose-400">Không tải được lịch sử.</td></tr>`;
       }
     }
 
     document.getElementById("btnRefreshHistory").addEventListener("click", fetchHistory);
 
-    // Init on load
+    // Khởi tạo ban đầu & cập nhật số liệu đồng hồ mỗi 1 giây
     fetchSavedTables();
     fetchHistory();
-    refreshCameraStatus();
-    window.setInterval(refreshCameraStatus, 2000);
+    pollCameraStatus();
+    window.setInterval(pollCameraStatus, 1000);
   </script>
 </body>
 </html>

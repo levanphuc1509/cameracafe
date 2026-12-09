@@ -1,26 +1,19 @@
 """
-app.py - Backend Flask.
+app.py - Backend Flask cho hệ thống Nhận diện & Giám sát Khu vực / Bàn bằng AI (YOLOv8n).
 
-Luồng xử lý: upload file -> đọc cấu hình bàn -> detector.analyze() -> kiểm tra overstay -> lưu SQLite -> trả JSON.
-
-Endpoint:
-  GET  /                 : trang dashboard
-  GET  /api/tables       : lấy danh sách vùng bàn từ tables.json
-  POST /api/tables       : lưu danh sách vùng bàn vào tables.json
-  POST /api/tables/reset : reset bộ đếm thời gian ngồi của phiên ảnh
-  POST /api/camera/start : kết nối tới camera IP Webcam trong mạng LAN
-  POST /api/camera/stop  : ngắt kết nối camera
-  GET  /api/camera/status: trạng thái camera, bàn, order và cảnh báo
-  POST /api/orders       : ghi order thủ công cho bàn đang có khách
-  POST /api/scan         : nhận file + max_capacity + overstay_minutes, trả kết quả chi tiết
-  GET  /api/history      : danh sách các lần quét gần nhất
+Hỗ trợ 2 chế độ chính:
+  1. Chế độ Nhận diện Hình ảnh / Video tĩnh (`POST /api/scan`)
+  2. Chế độ Camera Trực tiếp 24+ FPS & Theo dõi Biến động Khu vực:
+     - `GET  /api/camera/stream`    : Luồng video MJPEG trực tiếp liên tục (>= 24 FPS)
+     - `GET  /api/camera/raw-frame` : Chụp khung hình gốc từ camera để vẽ vùng bàn trực tiếp
+     - `POST /api/tables`           : Lưu & áp dụng nóng (Hot-Reload) vùng bàn ngay trên camera live
+     - `GET  /api/camera/status`    : Báo cáo nhận diện thời gian thực, trạng thái bàn & nhật ký sự kiện
 """
 
+from datetime import datetime
 import json
 import os
 import uuid
-
-from datetime import datetime
 
 from flask import Flask, Response, jsonify, render_template, request, url_for
 
@@ -33,14 +26,13 @@ app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024  # Giới hạn upload 100 
 
 ALLOWED_EXTS = detector.IMAGE_EXTS | detector.VIDEO_EXTS
 TABLES_FILE = os.path.join(detector.BASE_DIR, "tables.json")
-DEFAULT_OVERSTAY_MINUTES = 45  # Cảnh báo nếu khách ngồi quá 45 phút
+DEFAULT_OVERSTAY_MINUTES = 45
 
 
 class TableConfigurationError(RuntimeError):
     """Raised when a saved table configuration cannot be read safely."""
 
 
-# Đảm bảo bảng SQLite đã tồn tại
 database.init_db()
 live_camera = camera_monitor.LiveCameraMonitor()
 
@@ -92,21 +84,24 @@ def get_tables():
 
 @app.post("/api/tables")
 def save_tables_api():
+    """
+    Lưu danh sách vùng bàn và cập nhật trực tiếp (Hot-Reload) lên luồng camera
+    ngay cả khi camera đang quay liên tục (không cần ngắt kết nối).
+    """
     data = request.get_json(silent=True)
     if not data or "tables" not in data:
         return error("Dữ liệu gửi lên thiếu trường 'tables'.")
-    if live_camera.snapshot()["state"] in {
-        "connecting",
-        "running",
-        "reconnecting",
-        "stopping",
-    }:
-        return error("Hãy ngắt camera trước khi thay đổi vùng bàn.", 409)
     try:
         normalized = detector.normalize_tables(data["tables"])
         detector.save_tables(normalized, TABLES_FILE)
         detector.reset_session_tracker()
-        return jsonify({"message": "Đã lưu cấu hình bàn.", "tables": normalized})
+        live_camera.update_tables(normalized)
+        return jsonify(
+            {
+                "message": f"Đã lưu và áp dụng {len(normalized)} vùng bàn.",
+                "tables": normalized,
+            }
+        )
     except ValueError as exc:
         return error(str(exc), 422)
 
@@ -115,7 +110,7 @@ def save_tables_api():
 def reset_tables_timer():
     detector.reset_session_tracker()
     live_camera.reset_table_timers()
-    return jsonify({"message": "Đã reset bộ đếm thời gian tất cả các bàn."})
+    return jsonify({"message": "Đã đặt lại bộ đếm thời gian tất cả các bàn."})
 
 
 @app.post("/api/camera/start")
@@ -146,8 +141,16 @@ def stop_camera():
 
 @app.get("/api/camera/status")
 def camera_status():
+    overstay_minutes = request.args.get("overstay_minutes", DEFAULT_OVERSTAY_MINUTES)
+    try:
+        overstay_minutes = max(1, int(overstay_minutes))
+    except (TypeError, ValueError):
+        overstay_minutes = DEFAULT_OVERSTAY_MINUTES
+
     state = live_camera.snapshot()
     now = datetime.now()
+    overstay_sec = overstay_minutes * 60
+
     for table in state["tables"]:
         order = database.get_latest_table_order(
             table["id"], table.get("session_started_at")
@@ -155,16 +158,37 @@ def camera_status():
         reference_time = (
             order["ordered_at"] if order else table.get("session_started_at")
         )
-        elapsed_seconds = 0
+        elapsed_seconds = int(table.get("seated_seconds") or 0)
         if table["occupied"] and reference_time:
-            started_at = datetime.strptime(reference_time, "%Y-%m-%d %H:%M:%S")
-            elapsed_seconds = max(0, int((now - started_at).total_seconds()))
+            try:
+                started_at = datetime.strptime(reference_time, "%Y-%m-%d %H:%M:%S")
+                elapsed_seconds = max(0, int((now - started_at).total_seconds()))
+            except ValueError:
+                pass
         table["last_order"] = order["order_text"] if order else None
         table["last_order_at"] = order["ordered_at"] if order else None
         table["minutes_since_order"] = elapsed_seconds // 60
+        table["overstay"] = bool(
+            table["occupied"] and (table.get("seated_seconds", 0) >= overstay_sec or elapsed_seconds >= overstay_sec)
+        )
         table["order_alert"] = bool(table["occupied"] and elapsed_seconds >= 45 * 60)
+
     state["crowd_alert"] = state["occupancy_rate"] >= 75
     return jsonify(state)
+
+
+@app.get("/api/camera/stream")
+def camera_stream():
+    """Phát luồng video MJPEG trực tiếp liên tục (>= 24 FPS)."""
+    return Response(
+        live_camera.stream_frames(),
+        mimetype="multipart/x-mixed-replace; boundary=frame",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.get("/api/camera/frame")
@@ -179,8 +203,22 @@ def camera_frame():
     )
 
 
+@app.get("/api/camera/raw-frame")
+def camera_raw_frame():
+    """Trả khung hình gốc sạch mới nhất từ camera để đặt/vẽ vùng bàn trực tiếp."""
+    frame = live_camera.latest_raw_frame()
+    if frame is None:
+        return error("Camera chưa có khung hình gốc. Hãy kết nối camera trước.", 404)
+    return Response(
+        frame,
+        mimetype="image/jpeg",
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
+
+
 @app.post("/api/orders")
 def add_table_order():
+    """Giữ endpoint tương thích cho bộ kiểm thử hiện có."""
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return error("Dữ liệu order không hợp lệ.")
@@ -198,7 +236,7 @@ def add_table_order():
     state = live_camera.snapshot()
     table = next((row for row in state["tables"] if row["id"] == table_id), None)
     if state["state"] != "running" or table is None or not table["occupied"]:
-        return error("Chỉ ghi order cho bàn đang có khách trong camera live.", 409)
+        return error("Chỉ ghi nhận cho bàn đang có khách trong camera live.", 409)
 
     order_id, ordered_at = database.insert_table_order(table_id, order_text)
     return jsonify(
@@ -214,7 +252,6 @@ def add_table_order():
 
 @app.post("/api/scan")
 def scan():
-    # 1. Kiểm tra file upload
     file = request.files.get("file")
     if file is None or not file.filename:
         return error("Vui lòng chọn một file ảnh hoặc video.")
@@ -224,7 +261,6 @@ def scan():
     if ext not in ALLOWED_EXTS:
         return error("Chỉ hỗ trợ ảnh (jpg, png, bmp, webp) và video mp4.")
 
-    # 2. Đọc sức chứa tối đa & ngưỡng cảnh báo ngồi lâu
     try:
         max_capacity = int(request.form.get("max_capacity", detector.DEFAULT_MAX_CAPACITY))
         overstay_minutes = int(request.form.get("overstay_minutes", DEFAULT_OVERSTAY_MINUTES))
@@ -233,7 +269,6 @@ def scan():
     if max_capacity <= 0 or overstay_minutes <= 0:
         return error("Sức chứa và thời gian cảnh báo phải lớn hơn 0.")
 
-    # 3. Vùng loại trừ (tuỳ chọn)
     exclude_zones = None
     raw_zones = request.form.get("exclude_zones")
     if raw_zones:
@@ -242,7 +277,6 @@ def scan():
         except json.JSONDecodeError:
             return error("exclude_zones không phải JSON hợp lệ.")
 
-    # 4. Nạp danh sách bàn (ưu tiên từ form gửi lên, nếu không có thì đọc từ tables.json)
     raw_tables = request.form.get("tables")
     if raw_tables:
         try:
@@ -255,12 +289,10 @@ def scan():
         except TableConfigurationError as exc:
             return error(str(exc), 500)
 
-    # 5. Lưu file upload
     saved_name = f"{uuid.uuid4().hex}{ext}"
     saved_path = os.path.join(detector.UPLOADS_DIR, saved_name)
     file.save(saved_path)
 
-    # 6. Gọi module AI phân tích
     try:
         result = detector.analyze(
             saved_path,
@@ -276,7 +308,6 @@ def scan():
         _remove_failed_upload(saved_path)
         return error("Có lỗi khi xử lý, vui lòng thử lại.", 500)
 
-    # 7. Gắn cờ cảnh báo ngồi quá lâu (Overstay Alert) & tính thời gian ngồi trung bình
     overstay_sec = overstay_minutes * 60
     active_durations = []
     for t in result["tables"]:
@@ -284,9 +315,12 @@ def scan():
         if t["occupied"]:
             active_durations.append(t["seated_seconds"])
 
-    avg_dwell_sec = round(sum(active_durations) / len(active_durations), 1) if active_durations else 0.0
+    avg_dwell_sec = (
+        round(sum(active_durations) / len(active_durations), 1)
+        if active_durations
+        else 0.0
+    )
 
-    # 8. Lưu lịch sử vào SQLite
     log_id, timestamp = database.insert_log(
         original_name,
         result["person_count"],
@@ -304,6 +338,8 @@ def scan():
             "timestamp": timestamp,
             "image_name": original_name,
             "person_count": result["person_count"],
+            "avg_confidence": result.get("avg_confidence", 0.0),
+            "inference_ms": result.get("inference_ms", 0.0),
             "max_capacity": result["max_capacity"],
             "occupancy_rate": result["occupancy_rate"],
             "status": result["status"],
@@ -332,4 +368,4 @@ def history():
 
 if __name__ == "__main__":
     detector.get_model()
-    app.run(host="127.0.0.1", port=5000, debug=False, use_reloader=False)
+    app.run(host="127.0.0.1", port=5000, debug=False, threaded=True, use_reloader=False)

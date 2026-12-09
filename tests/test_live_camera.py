@@ -21,6 +21,32 @@ class LiveCameraTests(unittest.TestCase):
     def test_accepts_private_ip_webcam_url(self):
         url = "http://192.168.1.50:8080/video"
         self.assertEqual(validate_stream_url(url), url)
+        self.assertEqual(validate_stream_url("0"), "0")
+
+    def test_person_tracker_smooths_and_assigns_consistent_id(self):
+        tracker = detector.PersonTracker(max_missing_sec=1.0, iou_threshold=0.2, smooth_alpha=0.6)
+        first = tracker.update([(100, 100, 200, 300, 0.88)], timestamp=10.0)
+        second = tracker.update([(108, 102, 208, 302, 0.91)], timestamp=10.04)
+        self.assertEqual(len(first), 1)
+        self.assertEqual(len(second), 1)
+        self.assertEqual(first[0]["track_id"], second[0]["track_id"])
+
+    def test_hot_reload_tables_while_camera_running(self):
+        client = app_module.app.test_client()
+        original_tables_file = app_module.TABLES_FILE
+        with tempfile.TemporaryDirectory() as temp_dir:
+            app_module.TABLES_FILE = os.path.join(temp_dir, "tables.json")
+            try:
+                with app_module.live_camera._lock:
+                    app_module.live_camera._state["state"] = "running"
+                res = client.post(
+                    "/api/tables",
+                    json={"tables": [{"id": "T1", "points": [[0.1, 0.1], [0.5, 0.1], [0.5, 0.5]]}]},
+                )
+                self.assertEqual(res.status_code, 200)
+                self.assertEqual(len(res.get_json()["tables"]), 1)
+            finally:
+                app_module.TABLES_FILE = original_tables_file
 
     def test_rejects_non_lan_and_loopback_urls(self):
         for url in (

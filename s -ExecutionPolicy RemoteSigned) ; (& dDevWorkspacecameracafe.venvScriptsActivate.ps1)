@@ -1,0 +1,47 @@
+[33mcommit e036510778cd5b57e61544c901d9ec7d171bf0e2[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m
+Author: HerFitness Dev <dev@herfitness.local>
+Date:   Tue Dec 1 20:32:17 2026 +0700
+
+    Gia cố xử lý lỗi và loại dữ liệu cục bộ
+    
+    Báo lỗi cấu hình bàn rõ ràng, dọn file upload khi phân tích thất bại, tắt Flask debug mặc định và bỏ DB/cache khỏi bản phát hành.
+    
+    Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+
+ .gitignore                |  2 [32m++[m
+ app.py                    | 44 [32m++++++++++++++++++++++++++++++++++++[m[31m--------[m
+ detector.py               |  9 [32m+++++++[m[31m--[m
+ tests/test_live_camera.py | 43 [32m+++++++++++++++++++++++++++++++++++++++++++[m
+ 4 files changed, 88 insertions(+), 10 deletions(-)
+
+[33mcommit 44ed795bdf80d1c88a3674f1e7750576250130bb[m
+Author: HerFitness Dev <dev@herfitness.local>
+Date:   Tue Dec 1 20:31:51 2026 +0700
+
+    Hoàn thiện CameraCafe và tài liệu triển khai
+    
+    Bổ sung API Flask, phân tích YOLO, theo dõi camera, trạng thái bàn và hướng dẫn chạy dự án.
+    
+    Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+
+ .gitignore                |   5 [32m+[m
+ README.md                 |  76 [32m++++[m[31m-[m
+ app.py                    | 307 [32m+++++++++++++++++[m
+ camera_monitor.py         | 248 [32m++++++++++++++[m
+ claude.md                 |  49 [32m+++[m
+ database.py               | 119 [32m+++++++[m
+ detector.py               | 741 [32m+++++++++++++++++++++++++++++++++++++++++[m
+ requirements.txt          |   4 [32m+[m
+ templates/index.html      | 819 [32m++++++++++++++++++++++++++++++++++++++++++++++[m
+ tests/test_live_camera.py | 131 [32m++++++++[m
+ yolov8n.pt                | Bin [31m0[m -> [32m6549796[m bytes
+ 11 files changed, 2498 insertions(+), 1 deletion(-)
+
+[33mcommit ef85a7d6a47b144b97c311f87ef7b079f31cedfe[m
+Author: Lê Văn Phúc <levanphuc8@dtu.edu.vn>
+Date:   Mon Nov 30 20:50:58 2026 +0700
+
+    Initial commit
+
+ README.md | 1 [32m+[m
+ 1 file changed, 1 insertion(+)
